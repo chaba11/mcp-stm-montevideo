@@ -3,4 +3,5 @@
 .env*
 node_modules
 dist
-src/data/stm-*
+src/data/stm-*.json
+src/data/stm-*.bin
