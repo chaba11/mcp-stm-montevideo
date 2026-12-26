@@ -2,13 +2,16 @@ import * as z from "zod/v4";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CkanClient } from "../data/ckan-client.js";
 import type { GpsClient } from "../data/gps-client.js";
-import type { StopMapper } from "../data/stop-mapper.js";
+import type { HorarioStore } from "../data/horario-store.js";
+import { withTimeout } from "../data/fetch-with-timeout.js";
 import { getNextBuses } from "../data/schedule.js";
 import { findNearestParadas } from "../geo/distance.js";
 import { geocodeIntersection } from "../geo/geocode.js";
 import { estimateEtaFromPositions } from "../geo/route-eta.js";
 import { fuzzySearchParadas } from "../geo/search.js";
 import type { Parada } from "../types/parada.js";
+import type { LineaVariante } from "../types/linea.js";
+import { log } from "../utils/log.js";
 
 export interface ProximosBusesArgs {
   parada_id?: number;
@@ -31,6 +34,9 @@ export interface ProximoBusResult {
 export interface ToolResponse {
   content: Array<{ type: "text"; text: string }>;
 }
+
+/** Total time to spend on real-time data before answering with the schedule instead */
+const REALTIME_BUDGET_MS = 6000;
 
 const INPUT_SCHEMA = {
   parada_id: z
@@ -88,16 +94,67 @@ async function resolveParadaId(
 }
 
 /**
+ * Next arrivals from the real-time API: its own predictions when it has any, otherwise
+ * our estimate from the current bus positions. Empty when neither yields a result.
+ */
+async function getRealtimeBuses(
+  gps: GpsClient,
+  paradaId: number,
+  paradaNombre: string,
+  lines: string[],
+  cantidad: number,
+  now: Date,
+  data: { paradas: Parada[]; horarios: HorarioStore; lineas: LineaVariante[] }
+): Promise<ProximoBusResult[]> {
+  const toOutput = (
+    buses: Array<{ linea: string; destino: string; eta_segundos: number }>,
+    fuente: ProximoBusResult["fuente"]
+  ): ProximoBusResult[] =>
+    [...buses]
+      .sort((a, b) => a.eta_segundos - b.eta_segundos)
+      .slice(0, cantidad)
+      .map((b) => ({
+        linea: b.linea,
+        variante: 0,
+        destino: b.destino,
+        horario_estimado: new Date(now.getTime() + b.eta_segundos * 1000).toLocaleTimeString(
+          "en-GB",
+          { timeZone: "America/Montevideo", hour: "2-digit", minute: "2-digit" }
+        ),
+        minutos_restantes: Math.round(b.eta_segundos / 60),
+        parada_nombre: paradaNombre,
+        fuente,
+      }));
+
+  // CKAN and the real-time API share the same stop IDs
+  const upcoming = await gps.fetchUpcomingBuses(paradaId, lines, cantidad);
+  if (upcoming.buses?.length) return toOutput(upcoming.buses, "tiempo_real");
+
+  // One request for all lines: opening connections to this API is what takes seconds
+  const { positions = [] } = await gps.fetchBusPositions(lines.join(","));
+  const estimates = lines.flatMap((line) => {
+    const linePositions = positions.filter((p) => p.linea === line);
+    if (linePositions.length === 0) return [];
+    const variantes = new Set(
+      data.lineas.filter((l) => l.descLinea === line).map((l) => l.codVariante)
+    );
+    const routeParadas = data.paradas.filter((p) => variantes.has(p.variante));
+    return estimateEtaFromPositions(paradaId, linePositions, routeParadas, line, now, data.horarios);
+  });
+  return toOutput(estimates, "gps_estimado");
+}
+
+/**
  * Core handler for proximos_buses — exported for direct unit testing.
  */
 export async function proximosBusesHandler(
   args: ProximosBusesArgs,
   client: CkanClient,
   gps?: GpsClient | null,
-  now?: Date,
-  stopMapper?: StopMapper | null
+  now?: Date
 ): Promise<ToolResponse> {
-  const { parada_id, calle1, calle2, linea, cantidad = 5 } = args;
+  const { parada_id, calle1, calle2, cantidad = 5 } = args;
+  const linea = args.linea?.trim().toUpperCase() || undefined;
   const currentTime = now ?? new Date();
 
   // Early exit for missing input
@@ -138,122 +195,25 @@ export async function proximosBusesHandler(
     paradaNombre = resolved.nombre;
   }
 
-  // Try real-time ETA first if GPS client is available
   if (gps) {
     try {
-      // Determine which lines to query
-      let queryLines: string[];
-      if (linea) {
-        queryLines = [linea];
-      } else {
-        // Extract unique lines serving this stop from CKAN horarios
-        const variantesAtStop = new Set(
-          horarios.byParada(paradaId).map((h) => h.cod_variante)
+      const variantesAtStop = new Set(horarios.byParada(paradaId).map((h) => h.cod_variante));
+      const lines = linea
+        ? [linea]
+        : [...new Set(lineas.filter((l) => variantesAtStop.has(l.codVariante)).map((l) => l.descLinea))];
+
+      if (lines.length > 0) {
+        const buses = await withTimeout(
+          getRealtimeBuses(gps, paradaId, paradaNombre, lines, cantidad, currentTime, {
+            paradas, horarios, lineas,
+          }),
+          REALTIME_BUDGET_MS,
+          "real-time API"
         );
-        const lineNames = new Set<string>();
-        for (const l of lineas) {
-          if (variantesAtStop.has(l.codVariante)) {
-            lineNames.add(l.descLinea);
-          }
-        }
-        queryLines = Array.from(lineNames);
+        if (buses.length > 0) return textResponse(JSON.stringify(buses, null, 2));
       }
-
-      if (queryLines.length > 0) {
-        // Resolve the GPS busstopId if a mapper is available.
-        // If mapper can't find a match, skip fetchUpcomingBuses but still try position-based ETA.
-        let gpsBusstopId: number | null = paradaId;
-        if (stopMapper) {
-          const parada = paradas.find((p) => p.id === paradaId);
-          if (parada) {
-            gpsBusstopId = await stopMapper.resolveGpsBusstopId(paradaId, parada.lat, parada.lng);
-          }
-        }
-
-        if (gpsBusstopId !== null) {
-          const rtResult = await gps.fetchUpcomingBuses(gpsBusstopId, queryLines, cantidad);
-          if (rtResult.available && rtResult.buses && rtResult.buses.length > 0) {
-            const output: ProximoBusResult[] = rtResult.buses
-              .slice(0, cantidad)
-              .map((b) => {
-                const arrival = new Date(currentTime.getTime() + b.eta_segundos * 1000);
-                // Convert arrival to Montevideo time for display
-                const mvdTime = new Date(arrival.toLocaleString("en-US", { timeZone: "America/Montevideo" }));
-                const mvdHH = String(mvdTime.getHours()).padStart(2, "0");
-                const mvdMM = String(mvdTime.getMinutes()).padStart(2, "0");
-                return {
-                  linea: b.linea,
-                  variante: 0,
-                  destino: b.destino,
-                  horario_estimado: `${mvdHH}:${mvdMM}`,
-                  minutos_restantes: Math.round(b.eta_segundos / 60),
-                  parada_nombre: paradaNombre,
-                  fuente: "tiempo_real" as const,
-                };
-              });
-            return textResponse(JSON.stringify(output, null, 2));
-          }
-        }
-
-        // upcomingBuses empty or skipped — try GPS position-based ETA estimation
-        const gpsLines = queryLines.slice(0, 5); // limit parallel calls
-        const positionResults = await Promise.all(
-          gpsLines.map((l) => gps.fetchBusPositions(l).catch(() => null))
-        );
-
-        const allPositions = positionResults.flatMap((r) =>
-          r && r.available && r.positions ? r.positions : []
-        );
-
-        if (allPositions.length > 0) {
-          // Collect route paradas for all CKAN variants of the queried lines.
-          // GPS lineVariantId may not match CKAN codVariante exactly,
-          // so we include all variants — estimateEtaFromPositions handles the matching.
-          const lineVariantes = new Set(
-            lineas
-              .filter((l) => gpsLines.includes(l.descLinea))
-              .map((l) => l.codVariante)
-          );
-          const routeParadas = paradas.filter((p) => lineVariantes.has(p.variante));
-
-          // Each fetchBusPositions(line) already returns only buses for that line,
-          // so no further variant filtering needed here.
-          const allEstimates = gpsLines.flatMap((lineName) =>
-            estimateEtaFromPositions(
-              paradaId,
-              allPositions,
-              routeParadas,
-              lineName,
-              currentTime,
-              horarios
-            )
-          );
-
-          if (allEstimates.length > 0) {
-            allEstimates.sort((a, b) => a.eta_segundos - b.eta_segundos);
-            const output: ProximoBusResult[] = allEstimates
-              .slice(0, cantidad)
-              .map((est) => {
-                const arrival = new Date(currentTime.getTime() + est.eta_segundos * 1000);
-                const mvdTime = new Date(arrival.toLocaleString("en-US", { timeZone: "America/Montevideo" }));
-                const mvdHH = String(mvdTime.getHours()).padStart(2, "0");
-                const mvdMM = String(mvdTime.getMinutes()).padStart(2, "0");
-                return {
-                  linea: est.linea,
-                  variante: 0,
-                  destino: est.destino,
-                  horario_estimado: `${mvdHH}:${mvdMM}`,
-                  minutos_restantes: Math.round(est.eta_segundos / 60),
-                  parada_nombre: paradaNombre,
-                  fuente: "gps_estimado" as const,
-                };
-              });
-            return textResponse(JSON.stringify(output, null, 2));
-          }
-        }
-      }
-    } catch {
-      // Real-time failed — fall through to static schedule
+    } catch (err) {
+      log.warn("Real-time data unavailable, using schedule:", err instanceof Error ? err.message : err);
     }
   }
 
@@ -293,8 +253,7 @@ export async function proximosBusesHandler(
 export function registerProximosBuses(
   server: McpServer,
   client: CkanClient,
-  gps?: GpsClient,
-  stopMapper?: StopMapper | null
+  gps?: GpsClient
 ): void {
   server.registerTool(
     "proximos_buses",
@@ -306,6 +265,6 @@ export function registerProximosBuses(
         "Si hay credenciales API disponibles, usa datos en tiempo real; sino, usa horarios planificados.",
       inputSchema: INPUT_SCHEMA,
     },
-    (args) => proximosBusesHandler(args as ProximosBusesArgs, client, gps, undefined, stopMapper)
+    (args) => proximosBusesHandler(args as ProximosBusesArgs, client, gps)
   );
 }

@@ -33,7 +33,7 @@ export async function ubicacionBusHandler(
     return textResponse("Proporciona el número de línea (ej: 181, D10).");
   }
 
-  const result = await gps.fetchBusPositions(linea.trim(), variante?.trim());
+  const result = await gps.fetchBusPositions(linea.trim().toUpperCase(), variante?.trim());
 
   if (!result.available) {
     return textResponse(
@@ -57,7 +57,7 @@ export function registerUbicacionBus(server: McpServer, gps: GpsClient): void {
     {
       description:
         "Muestra la ubicación en tiempo real de los ómnibus de una línea del STM. " +
-        "Nota: la API GPS pública aún no está disponible — se muestra el estado actual del servicio.",
+        "Requiere credenciales de la API de transporte de Montevideo (STM_CLIENT_ID y STM_CLIENT_SECRET).",
       inputSchema: INPUT_SCHEMA,
     },
     (args) => ubicacionBusHandler(args as UbicacionBusArgs, gps)

@@ -5,9 +5,8 @@ import { Cache } from "../../src/data/cache.js";
 import { proximosBusesHandler } from "../../src/tools/proximos-buses.js";
 import { GpsClient } from "../../src/data/gps-client.js";
 import type { UpcomingBusesResult, GpsResult } from "../../src/data/gps-client.js";
-import { StopMapper } from "../../src/data/stop-mapper.js";
 import { PARADAS_GEO } from "../fixtures/paradas-geo.js";
-import { LINEAS_FIXTURE } from "../fixtures/schedule-data.js";
+import { HORARIOS_FIXTURE, LINEAS_FIXTURE, PARADAS_FIXTURE } from "../fixtures/schedule-data.js";
 import { createMockClient, montevideoTime } from "./__helpers__/tool-test-utils.js";
 import type { HorarioRow } from "../../src/types/horario.js";
 import type { LineaVariante } from "../../src/types/linea.js";
@@ -688,104 +687,69 @@ describe("proximos_buses — real-time ETA", () => {
   });
 });
 
-describe("proximos_buses — StopMapper integration", () => {
-  function makeMockGpsWithMapper(
-    upcomingResult: UpcomingBusesResult
-  ): { gps: GpsClient; mapper: StopMapper } {
-    const gps = new GpsClient({ clientId: "test", clientSecret: "test" });
-    gps.fetchUpcomingBuses = vi.fn().mockResolvedValue(upcomingResult);
-    gps.fetchBusstops = vi.fn().mockResolvedValue([
-      {
-        busstopId: 8888,
-        street1: "BV ESPAÑA",
-        street2: "LIBERTAD",
-        location: { type: "Point", coordinates: [-56.1505, -34.9145] },
-      },
-    ]);
-    const mapper = new StopMapper(gps, { cache: new Cache() });
-    return { gps, mapper };
-  }
-
-  it("with mapper: fetchUpcomingBuses receives GPS busstopId, not CKAN ID", async () => {
-    const client = createMockClient();
-    const now = montevideoTime(10, 0, "monday");
-    const { gps, mapper } = makeMockGpsWithMapper({
-      available: true,
-      buses: [
-        { linea: "181", destino: "TRES CRUCES", eta_segundos: 300, distancia_metros: 1200 },
-      ],
-    });
-
-    await proximosBusesHandler(
-      { parada_id: 300, linea: "181", cantidad: 3 },
-      client,
-      gps,
-      now,
-      mapper
-    );
-
-    // The mapper should have resolved CKAN ID 300 → GPS busstopId 8888
-    expect(gps.fetchUpcomingBuses).toHaveBeenCalledWith(8888, ["181"], 3);
+describe("proximos_buses — real-time requests", () => {
+  const now = new Date("2026-02-25T13:00:00Z"); // 10:00 MVD
+  const twoLines = () => createMockClient({
+    paradas: [
+      ...PARADAS_FIXTURE,
+      ...PARADAS_FIXTURE.filter((p) => p.variante === 5200).map((p) => ({ ...p, linea: "999", variante: 9990 })),
+    ],
+    horarios: [
+      ...HORARIOS_FIXTURE,
+      ...HORARIOS_FIXTURE.filter((h) => h.cod_variante === 5200).map((h) => ({ ...h, cod_variante: 9990 })),
+    ],
+    lineas: [...LINEAS_FIXTURE, { ...LINEAS_FIXTURE[0], descLinea: "999", codVariante: 9990 }],
+  });
+  const bus = (id: string, linea: string, cod_variante: number) => ({
+    id_vehiculo: id, linea, cod_variante, latitud: -34.914, longitud: -56.151, velocidad: 25,
+    destino: `DESTINO ${id}`, ultimo_reporte: new Date(now.getTime() - 60_000).toISOString(),
   });
 
-  it("mapper returns null → skips fetchUpcomingBuses but still tries position-based ETA (regression)", async () => {
-    const client = createMockClient();
-    const now = montevideoTime(10, 0, "monday");
+  it("queries the stop by its CKAN ID", async () => {
+    const gps = new GpsClient({ clientId: "test", clientSecret: "test" });
+    gps.fetchUpcomingBuses = vi.fn().mockResolvedValue({
+      available: true, buses: [{ linea: "181", destino: "CENTRO", eta_segundos: 120, distancia_metros: 500 }],
+    });
+    await proximosBusesHandler({ parada_id: 300, linea: "181", cantidad: 3 }, createMockClient(), gps, now);
+    expect(gps.fetchUpcomingBuses).toHaveBeenCalledWith(300, ["181"], 3);
+  });
+
+  it("regression: reports each bus only under its own line, using a single request", async () => {
     const gps = new GpsClient({ clientId: "test", clientSecret: "test" });
     gps.fetchUpcomingBuses = vi.fn().mockResolvedValue({ available: true, buses: [] });
-    // Return a far-away busstop that won't match within tolerance
-    gps.fetchBusstops = vi.fn().mockResolvedValue([
-      {
-        busstopId: 9999,
-        street1: "LEJOS",
-        street2: "MUY LEJOS",
-        location: { type: "Point", coordinates: [-55.0, -33.0] }, // far away
-      },
-    ]);
-    // No GPS positions available → should fall through to horario_planificado
-    gps.fetchBusPositions = vi.fn().mockResolvedValue({ available: true, positions: [] });
-    const mapper = new StopMapper(gps, { cache: new Cache() });
-
-    const result = await proximosBusesHandler(
-      { parada_id: 300, linea: "181", cantidad: 3 },
-      client,
-      gps,
-      now,
-      mapper
-    );
-
-    const parsed = JSON.parse(result.content[0].text) as Array<{ fuente: string }>;
-    expect(parsed.length).toBeGreaterThan(0);
-    for (const b of parsed) {
-      expect(b.fuente).toBe("horario_planificado");
-    }
-    // fetchUpcomingBuses should NOT have been called since mapper returned null
-    expect(gps.fetchUpcomingBuses).not.toHaveBeenCalled();
-    // But fetchBusPositions SHOULD have been tried (position-based ETA fallback)
-    expect(gps.fetchBusPositions).toHaveBeenCalled();
+    gps.fetchBusPositions = vi.fn().mockResolvedValue({
+      available: true, positions: [bus("A", "181", 5200), bus("B", "999", 9990)],
+    });
+    const result = await proximosBusesHandler({ parada_id: 301 }, twoLines(), gps, now);
+    const parsed = JSON.parse(result.content[0].text) as Array<{ linea: string; destino: string }>;
+    expect(parsed.map((b) => `${b.linea} ${b.destino}`).sort()).toEqual(["181 DESTINO A", "999 DESTINO B"]);
+    expect(gps.fetchBusPositions).toHaveBeenCalledTimes(1);
   });
 
-  it("without mapper → uses CKAN ID directly (backward compat)", async () => {
-    const client = createMockClient();
-    const now = montevideoTime(10, 0, "monday");
+  it("sorts real-time arrivals by time before applying the limit", async () => {
     const gps = new GpsClient({ clientId: "test", clientSecret: "test" });
     gps.fetchUpcomingBuses = vi.fn().mockResolvedValue({
       available: true,
       buses: [
-        { linea: "181", destino: "CENTRO", eta_segundos: 120, distancia_metros: 500 },
+        { linea: "181", destino: "LATER", eta_segundos: 900, distancia_metros: 1 },
+        { linea: "999", destino: "SOONER", eta_segundos: 60, distancia_metros: 1 },
       ],
     });
+    const result = await proximosBusesHandler({ parada_id: 300, cantidad: 1 }, twoLines(), gps, now);
+    expect(JSON.parse(result.content[0].text)[0].destino).toBe("SOONER");
+  });
 
-    await proximosBusesHandler(
-      { parada_id: 300, linea: "181", cantidad: 3 },
-      client,
-      gps,
-      now
-      // no mapper
-    );
-
-    // Without mapper, CKAN ID 300 is used directly
-    expect(gps.fetchUpcomingBuses).toHaveBeenCalledWith(300, ["181"], 3);
+  it("answers with the schedule when the real-time API hangs", async () => {
+    vi.useFakeTimers();
+    try {
+      const gps = new GpsClient({ clientId: "test", clientSecret: "test" });
+      gps.fetchUpcomingBuses = () => new Promise(() => {});
+      const pending = proximosBusesHandler({ parada_id: 300, linea: "181" }, createMockClient(), gps, now);
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(JSON.parse((await pending).content[0].text)[0].fuente).toBe("horario_planificado");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -815,6 +779,7 @@ describe("proximos_buses — GPS-estimated ETA fallback", () => {
         positions: [
           {
             id_vehiculo: "V-100",
+            linea: "181",
             latitud: -34.9140, // near stop 300 (-34.9145, -56.1505)
             longitud: -56.1510,
             velocidad: 25,

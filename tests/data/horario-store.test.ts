@@ -129,6 +129,16 @@ describe("schedule cache on disk", () => {
     expect(readdirSync(join(dir, "mcp-stm-montevideo"))).toEqual([HORARIOS_FILE]); // no temp leftovers
   });
 
+  it("removes the JSON schedule cached by older versions", async () => {
+    const cacheDir = join(dir, "mcp-stm-montevideo");
+    mkdirSync(cacheDir);
+    for (const f of ["stm-horarios.json", "stm-horarios.meta.json", "stm-paradas.json"]) {
+      writeFileSync(join(cacheDir, f), "[]");
+    }
+    await makeClient(10_000).client.getHorarios();
+    expect(readdirSync(cacheDir).sort()).toEqual([HORARIOS_FILE, "stm-paradas.json"].sort());
+  });
+
   it("re-downloads when the cached file is corrupt", async () => {
     mkdirSync(join(dir, "mcp-stm-montevideo"));
     writeFileSync(join(dir, "mcp-stm-montevideo", HORARIOS_FILE), "garbage");

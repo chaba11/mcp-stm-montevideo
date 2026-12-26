@@ -6,7 +6,6 @@ import { describe, it, expect, vi } from "vitest";
 import { Cache } from "../../src/data/cache.js";
 import { CkanClient } from "../../src/data/ckan-client.js";
 import { GpsClient } from "../../src/data/gps-client.js";
-import { StopMapper } from "../../src/data/stop-mapper.js";
 import { buscarParadaHandler } from "../../src/tools/buscar-parada.js";
 import { proximosBusesHandler } from "../../src/tools/proximos-buses.js";
 import { recorridoLineaHandler } from "../../src/tools/recorrido-linea.js";
@@ -146,20 +145,18 @@ describe("Error resilience — empty data edge cases", () => {
   });
 });
 
-describe("Error resilience — GPS busstops endpoint failure", () => {
-  it("GPS busstops endpoint fails → proximos_buses returns horario planificado", async () => {
+describe("Error resilience — GPS API failure", () => {
+  it("GPS API fails → proximos_buses returns horario planificado", async () => {
     const client = createMockClient();
     const gps = new GpsClient({ clientId: "test", clientSecret: "test" });
     gps.fetchUpcomingBuses = vi.fn().mockResolvedValue({ available: true, buses: [] });
-    gps.fetchBusstops = vi.fn().mockRejectedValue(new Error("GPS busstops 503"));
-    const mapper = new StopMapper(gps, { cache: new Cache() });
+    gps.fetchBusPositions = vi.fn().mockRejectedValue(new Error("GPS 503"));
 
     const result = await proximosBusesHandler(
       { parada_id: 300, linea: "181", cantidad: 3 },
       client,
       gps,
-      montevideoTime(10, 0, "monday"),
-      mapper
+      montevideoTime(10, 0, "monday")
     );
 
     const parsed = JSON.parse(result.content[0].text) as Array<{ fuente: string }>;
