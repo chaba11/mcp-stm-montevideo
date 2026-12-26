@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import { CkanClient } from "../../src/data/ckan-client.js";
+import { HorarioStore } from "../../src/data/horario-store.js";
 import { Cache } from "../../src/data/cache.js";
 import { proximosBusesHandler } from "../../src/tools/proximos-buses.js";
 import { GpsClient } from "../../src/data/gps-client.js";
@@ -95,7 +96,7 @@ function makeMockClient(): CkanClient {
   const cache = new Cache();
   const client = new CkanClient({ cache });
   client.getParadas = async () => PARADAS_GEO;
-  client.getHorarios = async () => MOCK_HORARIOS;
+  client.getHorarios = async () => HorarioStore.fromRows(MOCK_HORARIOS);
   client.getLineas = async () => MOCK_LINEAS;
   return client;
 }

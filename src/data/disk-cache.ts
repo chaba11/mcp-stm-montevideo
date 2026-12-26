@@ -1,10 +1,24 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { homedir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { log } from "../utils/log.js";
 
 interface DiskCacheMeta {
   savedAt: number;
+}
+
+/**
+ * Locate a data file shipped with the code, or null if it isn't there.
+ * `import.meta.url` differs per build: src/data/, dist/ (stdio) or dist/api/ (REST).
+ */
+export function findDataFile(filename: string): string | null {
+  const dir = dirname(fileURLToPath(import.meta.url));
+  for (const candidate of [dir, join(dir, "data"), join(dir, "../data")]) {
+    const path = join(candidate, filename);
+    if (existsSync(path)) return path;
+  }
+  return null;
 }
 
 /**
@@ -72,6 +86,34 @@ export function readDiskCache<T>(filename: string, ttlMs: number, minLength?: nu
 
     return parsed;
   } catch {
+    return null;
+  }
+}
+
+/** Path of a cached binary file if it exists and is younger than ttlMs, else null. */
+export function findCachedFile(filename: string, ttlMs: number): string | null {
+  try {
+    const path = join(getCacheDir(), filename);
+    return statSync(path).mtimeMs + ttlMs >= Date.now() ? path : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Cache a binary file and return its path, or null if the disk isn't writable.
+ * Written to a temp name and renamed, so processes reading the old file are unaffected.
+ */
+export function writeCachedFile(filename: string, data: Buffer): string | null {
+  let tmp: string | undefined;
+  try {
+    const path = join(getCacheDir(), filename);
+    tmp = `${path}.${process.pid}.tmp`;
+    writeFileSync(tmp, data);
+    renameSync(tmp, path);
+    return path;
+  } catch {
+    if (tmp) rmSync(tmp, { force: true });
     return null;
   }
 }

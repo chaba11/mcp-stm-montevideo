@@ -27,7 +27,8 @@ Un MCP server en TypeScript que expone datos del Sistema de Transporte Metropoli
 - Todo el código en `src/`
 - Tests en `tests/` con vitest
 - Nunca hardcodear URLs de recursos CKAN (los resource_id cambian). Usar `package_show` para resolver dinámicamente.
-- Cache en memoria con TTL: 1h para horarios, 24h para paradas estáticas
+- Horarios (~1,9M filas): NUNCA cargarlos en memoria como objetos. Van en una tabla binaria en disco (`src/data/horario-store.ts`) y se leen por parada o por variante
+- Paradas y líneas: cache en memoria con TTL
 - Manejo de errores robusto: si CKAN no responde, devolver mensaje claro al usuario
 - Código y comments en inglés, README bilingüe (es/en)
 - Cada tool del MCP debe tener inputSchema completo con descriptions en español

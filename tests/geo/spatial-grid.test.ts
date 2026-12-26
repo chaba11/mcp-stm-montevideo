@@ -26,8 +26,7 @@ describe("buildSpatialGrid", () => {
     ];
     const grid = buildSpatialGrid(points);
 
-    const allPoints = Array.from(grid.cells.values()).flat();
-    const indices = allPoints.map((p) => p.index).sort();
+    const indices = Array.from(grid.cells.values()).flat().sort();
     expect(indices).toEqual([0, 1]);
   });
 

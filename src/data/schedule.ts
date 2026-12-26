@@ -1,5 +1,6 @@
 import { TipoDia } from "../types/horario.js";
 import type { TipoDiaValue, HorarioRow } from "../types/horario.js";
+import type { HorarioStore } from "./horario-store.js";
 import type { LineaVariante } from "../types/linea.js";
 
 export interface NextBusDetails {
@@ -62,8 +63,6 @@ export interface GetNextBusesOptions {
   linea?: string;
   count?: number;
   now?: Date;
-  /** Pre-filtered horarios for this stop (from DataIndexes). Avoids O(N) scan. */
-  stopHorarios?: HorarioRow[];
 }
 
 /**
@@ -72,10 +71,10 @@ export interface GetNextBusesOptions {
  */
 export function getNextBuses(
   options: GetNextBusesOptions,
-  horarios: HorarioRow[],
+  horarios: HorarioStore,
   lineas: LineaVariante[]
 ): GetNextBusesResult {
-  const { paradaId, linea, count = 5, now = new Date(), stopHorarios: stopHorariosPre } = options;
+  const { paradaId, linea, count = 5, now = new Date() } = options;
 
   const tipoDia = getTipoDia(now);
   const currentMinutes = getCurrentMinutes(now);
@@ -88,8 +87,7 @@ export function getNextBuses(
 
   const lineaUpper = linea?.trim().toUpperCase();
 
-  // Filter horarios for this stop (use pre-filtered if available)
-  const stopHorarios = stopHorariosPre ?? horarios.filter((h) => h.cod_ubic_parada === paradaId);
+  const stopHorarios = horarios.byParada(paradaId);
 
   function matchesLinea(h: HorarioRow): boolean {
     if (!lineaUpper) return true;

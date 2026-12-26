@@ -15,7 +15,7 @@ export default defineConfig([
       const dataToCopy = [
         "mvd-geocoder-data.json",
         "stm-paradas.json",
-        "stm-horarios.json",
+        "stm-horarios.bin",
         "stm-lineas.json",
       ];
       for (const file of dataToCopy) {

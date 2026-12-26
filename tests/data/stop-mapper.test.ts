@@ -168,3 +168,27 @@ describe("StopMapper", () => {
     expect(result).toBeNull();
   });
 });
+
+describe("StopMapper — transient failures (regression)", () => {
+  it("retries after a failed busstops request instead of caching the failure", async () => {
+    const gps = new GpsClient({ clientId: "id", clientSecret: "secret" });
+    let calls = 0;
+    gps.fetchBusstops = async () => {
+      if (++calls === 1) throw new Error("timeout");
+      return [{ busstopId: 77, street1: "", street2: "", location: { type: "Point", coordinates: [-56.15, -34.9] } }];
+    };
+    const mapper = new StopMapper(gps);
+    expect(await mapper.resolveGpsBusstopId(1, -34.9, -56.15)).toBeNull();
+    expect(await mapper.resolveGpsBusstopId(1, -34.9, -56.15)).toBe(77);
+  });
+
+  it("doesn't touch the network without credentials", async () => {
+    let requests = 0;
+    const gps = new GpsClient({
+      clientId: "", clientSecret: "",
+      fetchFn: async () => { requests++; throw new Error("unexpected request"); },
+    });
+    expect(await new StopMapper(gps).resolveGpsBusstopId(1, -34.9, -56.15)).toBeNull();
+    expect(requests).toBe(0);
+  });
+});

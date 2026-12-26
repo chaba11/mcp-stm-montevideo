@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
-import { readFileSync, writeFileSync, unlinkSync, existsSync, statSync } from "node:fs";
+import { readFileSync, writeFileSync, unlinkSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CkanClient } from "../../src/data/ckan-client.js";
@@ -32,6 +32,9 @@ const FAKE_LINEAS_RESOURCE = [{
   id: "ghi", name: "Lineas", format: "Shapefile",
   url: "http://intgis.montevideo.gub.uy/sit/php/generar_zip2.php?nom_tab=v_uptu_lsv_destinos&tipo=gis",
 }];
+
+const horariosCsv = readFileSync(join(fixturesDir, "horarios-sample.csv"), "utf-8");
+const CSV_VARIANTS = [...new Set(horariosCsv.trim().split("\n").slice(1).map((l) => Number(l.split(";")[1])))];
 
 describe("CkanClient", () => {
   let cache: Cache;
@@ -118,7 +121,7 @@ describe("CkanClient", () => {
       const horarios = await client.getHorarios();
       expect(horarios.length).toBeGreaterThan(0);
 
-      const first = horarios[0];
+      const first = horarios.byVariante(52)[0];
       expect(first.tipo_dia).toBe(1);
       expect(first.cod_variante).toBe(52);
       expect(first.cod_ubic_parada).toBe(4836);
@@ -135,8 +138,9 @@ describe("CkanClient", () => {
       const client = new CkanClient({ cache, fetchFn, skipLocalFiles: true });
 
       const horarios = await client.getHorarios();
-      expect(horarios.some((h) => h.dia_anterior === "S")).toBe(true);
-      expect(horarios.some((h) => h.dia_anterior === "*")).toBe(true);
+      const values = CSV_VARIANTS.flatMap((v) => horarios.byVariante(v)).map((h) => h.dia_anterior);
+      expect(values).toContain("S");
+      expect(values).toContain("*");
     });
 
     it("returns cached result on second call (no extra network fetch)", async () => {
@@ -175,8 +179,9 @@ describe("CkanClient", () => {
       const client = new CkanClient({ cache, fetchFn, skipLocalFiles: true });
 
       const horarios = await client.getHorarios();
-      expect(horarios.some((h) => h.tipo_dia === 2)).toBe(true); // Saturday
-      expect(horarios.some((h) => h.tipo_dia === 3)).toBe(true); // Sunday
+      const days = horarios.byVariante(52).map((h) => h.tipo_dia);
+      expect(days).toContain(2); // Saturday
+      expect(days).toContain(3); // Sunday
     });
 
     it("edge: handles BOM marker in CSV without error", async () => {
@@ -187,12 +192,12 @@ describe("CkanClient", () => {
       );
       const client = new CkanClient({ cache, fetchFn, skipLocalFiles: true });
 
-      // Should not throw, should return at least one row
+      // The BOM must not corrupt the first column name
       const horarios = await client.getHorarios();
-      expect(Array.isArray(horarios)).toBe(true);
+      expect(horarios.length).toBeGreaterThan(0);
     });
 
-    it("edge: empty CSV returns empty array", async () => {
+    it("edge: empty CSV returns an empty table", async () => {
       const emptyZip = readFileSync(join(fixturesDir, "empty-horarios.zip"));
       const fetchFn = composeFetch(
         mockAnyPackageResponse(FAKE_HORARIOS_RESOURCE),
@@ -201,7 +206,8 @@ describe("CkanClient", () => {
       const client = new CkanClient({ cache, fetchFn, skipLocalFiles: true });
 
       const horarios = await client.getHorarios();
-      expect(horarios).toEqual([]);
+      expect(horarios.length).toBe(0);
+      expect(horarios.byParada(4836)).toEqual([]);
     });
 
     it("numeric columns are parsed as numbers not strings", async () => {
@@ -213,7 +219,7 @@ describe("CkanClient", () => {
       const client = new CkanClient({ cache, fetchFn, skipLocalFiles: true });
 
       const horarios = await client.getHorarios();
-      for (const h of horarios) {
+      for (const h of horarios.byVariante(52)) {
         expect(typeof h.tipo_dia).toBe("number");
         expect(typeof h.cod_variante).toBe("number");
         expect(typeof h.hora).toBe("number");
@@ -432,14 +438,10 @@ describe("CkanClient", () => {
   describe("local JSON data loading", () => {
     const dataDir = join(__dirname, "../../src/data");
     const paradasJsonPath = join(dataDir, "stm-paradas.json");
-    const horariosJsonPath = join(dataDir, "stm-horarios.json");
     const lineasJsonPath = join(dataDir, "stm-lineas.json");
 
     const sampleParadas = [
       { id: 1, linea: "181", variante: 52, ordinal: 1, calle: "BV ESPAÑA", esquina: "LIBERTAD", lat: -34.9, lng: -56.1 },
-    ];
-    const sampleHorarios = [
-      { tipo_dia: 1, cod_variante: 52, frecuencia: 5000, cod_ubic_parada: 1, ordinal: 1, hora: 500, dia_anterior: "N" },
     ];
     const sampleLineas = [
       { gid: 1, codLinea: 181, descLinea: "181", ordinalSublinea: 1, codSublinea: 1, descSublinea: "TEST", codVariante: 52, descVariante: "A", codOrigen: 1, descOrigen: "ORIG", codDestino: 2, descDestino: "DEST" },
@@ -460,21 +462,12 @@ describe("CkanClient", () => {
     }
 
     beforeEach(() => {
-      // Only backup the small files — skip horarios (68MB) since we never
-      // write to horariosJsonPath in tests that would conflict with it
       backupIfExists(paradasJsonPath);
       backupIfExists(lineasJsonPath);
     });
 
     afterEach(() => {
       restoreOrRemove(paradasJsonPath);
-      if (existsSync(horariosJsonPath) && originals.has(horariosJsonPath)) {
-        restoreOrRemove(horariosJsonPath);
-      } else if (existsSync(horariosJsonPath)) {
-        // Test wrote a small file; check if it's our test data (< 1KB)
-        const stat = statSync(horariosJsonPath);
-        if (stat.size < 1024) unlinkSync(horariosJsonPath);
-      }
       restoreOrRemove(lineasJsonPath);
     });
 
@@ -484,15 +477,6 @@ describe("CkanClient", () => {
 
       const paradas = await client.getParadas();
       expect(paradas).toEqual(sampleParadas);
-    });
-
-    it("getHorarios loads from local JSON when file exists", async () => {
-      backupIfExists(horariosJsonPath);
-      writeFileSync(horariosJsonPath, JSON.stringify(sampleHorarios), "utf-8");
-      const client = new CkanClient({ cache });
-
-      const horarios = await client.getHorarios();
-      expect(horarios).toEqual(sampleHorarios);
     });
 
     it("getLineas loads from local JSON when file exists", async () => {

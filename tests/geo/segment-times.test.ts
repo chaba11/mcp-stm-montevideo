@@ -1,3 +1,4 @@
+import { HorarioStore } from "../../src/data/horario-store.js";
 import { describe, it, expect } from "vitest";
 import {
   buildSegmentTimeTable,
@@ -23,7 +24,7 @@ describe("buildSegmentTimeTable", () => {
       { paradaId: 102, ordinal: 3, hora: 537 },
     ]);
 
-    const table = buildSegmentTimeTable(horarios, 5200, TipoDia.HABIL);
+    const table = buildSegmentTimeTable(HorarioStore.fromRows(horarios), 5200, TipoDia.HABIL);
     expect(table).not.toBeNull();
     // 530→533 = 3 min = 180s
     expect(table!.segmentSeconds.get("1-2")).toBe(180);
@@ -42,7 +43,7 @@ describe("buildSegmentTimeTable", () => {
     ]);
     const horarios = [...trip1, ...trip2];
 
-    const table = buildSegmentTimeTable(horarios, 5200, TipoDia.HABIL);
+    const table = buildSegmentTimeTable(HorarioStore.fromRows(horarios), 5200, TipoDia.HABIL);
     expect(table).not.toBeNull();
     // Average of 3min (180s) and 5min (300s) = 4min = 240s
     expect(table!.segmentSeconds.get("1-2")).toBe(240);
@@ -55,7 +56,7 @@ describe("buildSegmentTimeTable", () => {
       { paradaId: 102, ordinal: 3, hora: 532 },
     ]);
 
-    const table = buildSegmentTimeTable(horarios, 5200, TipoDia.HABIL);
+    const table = buildSegmentTimeTable(HorarioStore.fromRows(horarios), 5200, TipoDia.HABIL);
     expect(table).not.toBeNull();
     // 0 delta → clamped to 30s
     expect(table!.segmentSeconds.get("1-2")).toBe(30);
@@ -64,7 +65,7 @@ describe("buildSegmentTimeTable", () => {
   });
 
   it("returns null for empty horarios", () => {
-    const table = buildSegmentTimeTable([], 5200, TipoDia.HABIL);
+    const table = buildSegmentTimeTable(HorarioStore.fromRows([]), 5200, TipoDia.HABIL);
     expect(table).toBeNull();
   });
 
@@ -72,7 +73,7 @@ describe("buildSegmentTimeTable", () => {
     const horarios = makeTripHorarios(5200, 1, TipoDia.HABIL, [
       { paradaId: 100, ordinal: 1, hora: 530 },
     ]);
-    const table = buildSegmentTimeTable(horarios, 5200, TipoDia.HABIL);
+    const table = buildSegmentTimeTable(HorarioStore.fromRows(horarios), 5200, TipoDia.HABIL);
     expect(table).toBeNull();
   });
 
@@ -87,8 +88,8 @@ describe("buildSegmentTimeTable", () => {
     ]);
     const horarios = [...weekday, ...saturday];
 
-    const weekdayTable = buildSegmentTimeTable(horarios, 5200, TipoDia.HABIL);
-    const saturdayTable = buildSegmentTimeTable(horarios, 5200, TipoDia.SABADO);
+    const weekdayTable = buildSegmentTimeTable(HorarioStore.fromRows(horarios), 5200, TipoDia.HABIL);
+    const saturdayTable = buildSegmentTimeTable(HorarioStore.fromRows(horarios), 5200, TipoDia.SABADO);
 
     expect(weekdayTable!.segmentSeconds.get("1-2")).toBe(180); // 3 min
     expect(saturdayTable!.segmentSeconds.get("1-2")).toBe(600); // 10 min
@@ -101,7 +102,7 @@ describe("buildSegmentTimeTable", () => {
       { paradaId: 102, ordinal: 3, hora: 537 },
     ]);
 
-    const table = buildSegmentTimeTable(horarios, 5200, TipoDia.HABIL);
+    const table = buildSegmentTimeTable(HorarioStore.fromRows(horarios), 5200, TipoDia.HABIL);
     expect(table!.ordinalToStopId.get(1)).toBe(100);
     expect(table!.ordinalToStopId.get(2)).toBe(101);
     expect(table!.ordinalToStopId.get(3)).toBe(102);
@@ -117,7 +118,7 @@ describe("buildSegmentTimeTable", () => {
       { paradaId: 101, ordinal: 2, hora: 533 },
     ]);
 
-    const table = buildSegmentTimeTable(horarios, 5200, TipoDia.HABIL);
+    const table = buildSegmentTimeTable(HorarioStore.fromRows(horarios), 5200, TipoDia.HABIL);
     expect(table!.sortedOrdinals).toEqual([1, 2, 3]);
   });
 });
@@ -129,8 +130,8 @@ describe("segment table cache", () => {
       { paradaId: 101, ordinal: 2, hora: 533 },
     ]);
 
-    const table1 = buildSegmentTimeTable(horarios, 5200, TipoDia.HABIL);
-    const table2 = buildSegmentTimeTable(horarios, 5200, TipoDia.HABIL);
+    const table1 = buildSegmentTimeTable(HorarioStore.fromRows(horarios), 5200, TipoDia.HABIL);
+    const table2 = buildSegmentTimeTable(HorarioStore.fromRows(horarios), 5200, TipoDia.HABIL);
     // Same reference (cached)
     expect(table1).toBe(table2);
   });
@@ -145,8 +146,8 @@ describe("segment table cache", () => {
       { paradaId: 101, ordinal: 2, hora: 710 },
     ]);
 
-    const habil = buildSegmentTimeTable([...horarios, ...satHorarios], 5200, TipoDia.HABIL);
-    const sabado = buildSegmentTimeTable([...horarios, ...satHorarios], 5200, TipoDia.SABADO);
+    const habil = buildSegmentTimeTable(HorarioStore.fromRows([...horarios, ...satHorarios]), 5200, TipoDia.HABIL);
+    const sabado = buildSegmentTimeTable(HorarioStore.fromRows([...horarios, ...satHorarios]), 5200, TipoDia.SABADO);
     expect(habil).not.toBe(sabado);
   });
 
@@ -156,9 +157,9 @@ describe("segment table cache", () => {
       { paradaId: 101, ordinal: 2, hora: 533 },
     ]);
 
-    const table1 = buildSegmentTimeTable(horarios, 5200, TipoDia.HABIL);
+    const table1 = buildSegmentTimeTable(HorarioStore.fromRows(horarios), 5200, TipoDia.HABIL);
     clearSegmentCache();
-    const table2 = buildSegmentTimeTable(horarios, 5200, TipoDia.HABIL);
+    const table2 = buildSegmentTimeTable(HorarioStore.fromRows(horarios), 5200, TipoDia.HABIL);
     // Different references after cache clear
     expect(table1).not.toBe(table2);
     // But same values
@@ -166,10 +167,10 @@ describe("segment table cache", () => {
   });
 
   it("caches null results", () => {
-    const table1 = buildSegmentTimeTable([], 9999, TipoDia.HABIL);
+    const table1 = buildSegmentTimeTable(HorarioStore.fromRows([]), 9999, TipoDia.HABIL);
     expect(table1).toBeNull();
     // Second call should also return null from cache
-    const table2 = buildSegmentTimeTable([], 9999, TipoDia.HABIL);
+    const table2 = buildSegmentTimeTable(HorarioStore.fromRows([]), 9999, TipoDia.HABIL);
     expect(table2).toBeNull();
   });
 });
@@ -181,7 +182,7 @@ describe("getSegmentTravelTime", () => {
     { paradaId: 102, ordinal: 3, hora: 537 },
     { paradaId: 103, ordinal: 4, hora: 540 },
   ]);
-  const table = buildSegmentTimeTable(horarios, 5200, TipoDia.HABIL)!;
+  const table = buildSegmentTimeTable(HorarioStore.fromRows(horarios), 5200, TipoDia.HABIL)!;
 
   it("returns time for consecutive stops", () => {
     expect(getSegmentTravelTime(table, 1, 2)).toBe(180); // 3 min
@@ -217,7 +218,7 @@ describe("buildAllSegmentTables", () => {
     ]);
     const horarios = [...v1, ...v2];
 
-    const tables = buildAllSegmentTables(horarios, [5200, 5201], TipoDia.HABIL);
+    const tables = buildAllSegmentTables(HorarioStore.fromRows(horarios), [5200, 5201], TipoDia.HABIL);
     expect(tables.size).toBe(2);
     expect(tables.get(5200)!.segmentSeconds.get("1-2")).toBe(180);
     expect(tables.get(5201)!.segmentSeconds.get("1-2")).toBe(480);
@@ -230,7 +231,7 @@ describe("buildAllSegmentTables", () => {
     ]);
     const horarios = [...v1];
 
-    const tables = buildAllSegmentTables(horarios, [5200, 9999], TipoDia.HABIL);
+    const tables = buildAllSegmentTables(HorarioStore.fromRows(horarios), [5200, 9999], TipoDia.HABIL);
     expect(tables.size).toBe(1);
     expect(tables.has(5200)).toBe(true);
     expect(tables.has(9999)).toBe(false);

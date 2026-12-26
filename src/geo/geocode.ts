@@ -1,7 +1,7 @@
 import type { Parada } from "../types/parada.js";
-import { normalizeText } from "./search.js";
+import { normalizeParada, normalizeText } from "./search.js";
 import { getLocalGeocoder } from "./local-geocoder.js";
-import { getDataIndexes } from "../data/data-indexes.js";
+import { log } from "../utils/log.js";
 
 const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
 const USER_AGENT = "mcp-stm-montevideo/1.0 (github.com/chaba11/mcp-stm-montevideo)";
@@ -111,19 +111,18 @@ export function geocodeFromParadas(
   if (!calle1.trim()) return null;
 
   const norm1 = normalizeText(calle1);
-  const indexes = getDataIndexes();
 
   // If calle2 is empty, search by calle1 alone
   if (!calle2.trim()) {
     const exactMatches = paradas.filter((p) => {
-      const n = indexes.getNormalized(p, paradas);
+      const n = normalizeParada(p);
       return allTokensMatch(norm1, n.calle) || allTokensMatch(norm1, n.esquina);
     });
     if (exactMatches.length > 0) return centroid(exactMatches);
 
     // Fuzzy fallback: tolerates encoding artifacts and typos
     const fuzzyMatches = paradas.filter((p) => {
-      const n = indexes.getNormalized(p, paradas);
+      const n = normalizeParada(p);
       return allTokensFuzzyMatch(norm1, n.calle) || allTokensFuzzyMatch(norm1, n.esquina);
     });
     return fuzzyMatches.length > 0 ? centroid(fuzzyMatches) : null;
@@ -132,7 +131,7 @@ export function geocodeFromParadas(
   const norm2 = normalizeText(calle2);
 
   const exactMatches = paradas.filter((p) => {
-    const n = indexes.getNormalized(p, paradas);
+    const n = normalizeParada(p);
     return (
       (allTokensMatch(norm1, n.calle) && allTokensMatch(norm2, n.esquina)) ||
       (allTokensMatch(norm2, n.calle) && allTokensMatch(norm1, n.esquina))
@@ -142,7 +141,7 @@ export function geocodeFromParadas(
 
   // Fuzzy fallback for intersection search
   const fuzzyMatches = paradas.filter((p) => {
-    const n = indexes.getNormalized(p, paradas);
+    const n = normalizeParada(p);
     return (
       (allTokensFuzzyMatch(norm1, n.calle) && allTokensFuzzyMatch(norm2, n.esquina)) ||
       (allTokensFuzzyMatch(norm2, n.calle) && allTokensFuzzyMatch(norm1, n.esquina))
@@ -314,7 +313,13 @@ export async function geocodeIntersection(
   }
 
   // 3. Fall back to Nominatim (network)
-  const result = await geocodeFromNominatim(calle1, calle2, fetchFn);
-  cacheSet(intersectionCache, cacheKey, result);
-  return result;
+  try {
+    const result = await geocodeFromNominatim(calle1, calle2, fetchFn);
+    cacheSet(intersectionCache, cacheKey, result);
+    return result;
+  } catch (err) {
+    // Nominatim is a best-effort fallback: report "not found", but don't cache the outage
+    log.warn("Nominatim unavailable:", err instanceof Error ? err.message : err);
+    return null;
+  }
 }

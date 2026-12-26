@@ -43,7 +43,8 @@ describe.skipIf(SKIP)("CKAN live integration", () => {
   it("horarios have required columns", async () => {
     const horarios = await client.getHorarios();
     expect(horarios.length).toBeGreaterThan(0);
-    const sample = horarios[0];
+    const paradas = await client.getParadas();
+    const sample = paradas.flatMap((p) => horarios.byParada(p.id).slice(0, 1))[0];
     expect(typeof sample.tipo_dia).toBe("number");
     expect(typeof sample.cod_variante).toBe("number");
     expect(typeof sample.cod_ubic_parada).toBe("number");
@@ -53,7 +54,9 @@ describe.skipIf(SKIP)("CKAN live integration", () => {
 
   it("horarios tipo_dia values are 1, 2, or 3", async () => {
     const horarios = await client.getHorarios();
-    const tipoDias = new Set(horarios.map((h) => h.tipo_dia));
+    const tipoDias = new Set(
+      (await client.getLineas()).flatMap((l) => horarios.byVariante(l.codVariante)).map((h) => h.tipo_dia)
+    );
     expect(tipoDias.has(1)).toBe(true); // weekday
     // Saturday and Sunday may or may not be present depending on schedule
     for (const td of tipoDias) {

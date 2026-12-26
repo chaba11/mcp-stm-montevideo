@@ -23,19 +23,23 @@ try {
   // fallback when bundled path differs from source path
 }
 
-export function createServer(client?: CkanClient): { server: McpServer; client: CkanClient } {
+export function createServer(
+  client?: CkanClient,
+  gpsClient?: GpsClient,
+  mapper?: StopMapper
+): { server: McpServer; client: CkanClient } {
   const server = new McpServer({
     name: "stm-montevideo",
     version: pkgVersion,
   });
 
   const ckanClient = client ?? new CkanClient();
-  const gps = new GpsClient({
+  const gps = gpsClient ?? new GpsClient({
     clientId: process.env.STM_CLIENT_ID,
     clientSecret: process.env.STM_CLIENT_SECRET,
   });
 
-  const stopMapper = new StopMapper(gps);
+  const stopMapper = mapper ?? new StopMapper(gps);
 
   // Register MCP tools
   registerBuscarParada(server, ckanClient);
