@@ -8,7 +8,6 @@ import { registerProximosBuses } from "./tools/proximos-buses.js";
 import { registerRecorridoLinea } from "./tools/recorrido-linea.js";
 import { registerUbicacionBus } from "./tools/ubicacion-bus.js";
 import { GpsClient } from "./data/gps-client.js";
-import { StopMapper } from "./data/stop-mapper.js";
 import { registerComoLlegar } from "./tools/como-llegar.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -25,8 +24,7 @@ try {
 
 export function createServer(
   client?: CkanClient,
-  gpsClient?: GpsClient,
-  mapper?: StopMapper
+  gpsClient?: GpsClient
 ): { server: McpServer; client: CkanClient } {
   const server = new McpServer({
     name: "stm-montevideo",
@@ -39,11 +37,9 @@ export function createServer(
     clientSecret: process.env.STM_CLIENT_SECRET,
   });
 
-  const stopMapper = mapper ?? new StopMapper(gps);
-
   // Register MCP tools
   registerBuscarParada(server, ckanClient);
-  registerProximosBuses(server, ckanClient, gps, stopMapper);
+  registerProximosBuses(server, ckanClient, gps);
   registerRecorridoLinea(server, ckanClient);
   registerUbicacionBus(server, gps);
   registerComoLlegar(server, ckanClient);

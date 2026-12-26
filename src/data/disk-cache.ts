@@ -100,6 +100,15 @@ export function findCachedFile(filename: string, ttlMs: number): string | null {
   }
 }
 
+/** Delete files this package cached in the past and no longer uses. */
+export function removeCachedFiles(...filenames: string[]): void {
+  try {
+    for (const filename of filenames) rmSync(join(getCacheDir(), filename), { force: true });
+  } catch {
+    // Best-effort cleanup
+  }
+}
+
 /**
  * Cache a binary file and return its path, or null if the disk isn't writable.
  * Written to a temp name and renamed, so processes reading the old file are unaffected.

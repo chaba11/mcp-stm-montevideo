@@ -189,12 +189,12 @@ describe("ubicacion_bus handler", () => {
   it("returns positions with correct field mapping when token and API succeed", async () => {
     const vehicles = [
       {
-        id: 42,
+        busId: "bus:50:950",
+        line: "181",
         timestamp: "2026-02-26T10:00:00-03:00",
         location: { type: "Point", coordinates: [-56.1505, -34.9145] },
         destination: "TRES CRUCES",
         subline: "A",
-        vehicleIdentificationNumber: "BUS-001",
       },
     ];
     const { fetchFn } = makeFetchFn(true, TOKEN_RESPONSE, true, vehicles);
@@ -203,22 +203,13 @@ describe("ubicacion_bus handler", () => {
     expect(result.available).toBe(true);
     expect(result.positions).toHaveLength(1);
     const p = result.positions![0];
-    expect(p.id_vehiculo).toBe("BUS-001");
+    expect(p.id_vehiculo).toBe("bus:50:950");
+    expect(p.linea).toBe("181");
     expect(p.latitud).toBe(-34.9145);   // coordinates[1]
     expect(p.longitud).toBe(-56.1505);  // coordinates[0]
     expect(p.destino).toBe("TRES CRUCES");
     expect(p.velocidad).toBe(0);
     expect(p.ultimo_reporte).toBe("2026-02-26T10:00:00-03:00");
-  });
-
-  it("uses vehicle id as fallback when vehicleIdentificationNumber is absent", async () => {
-    const vehicles = [
-      { id: 99, timestamp: "2026-02-26T10:00:00-03:00", location: { type: "Point", coordinates: [-56.15, -34.91] } },
-    ];
-    const { fetchFn } = makeFetchFn(true, TOKEN_RESPONSE, true, vehicles);
-    const gps = new GpsClient({ clientId: "id", clientSecret: "secret", fetchFn });
-    const result = await gps.fetchBusPositions("181");
-    expect(result.positions![0].id_vehiculo).toBe("99");
   });
 
   it("caches token between consecutive calls", async () => {

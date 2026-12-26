@@ -13,6 +13,7 @@ const API_TIMEOUT_MS = 15_000; // 15s for API calls
 
 export interface BusPosition {
   id_vehiculo: string;
+  linea: string;
   latitud: number;
   longitud: number;
   velocidad: number;
@@ -51,21 +52,13 @@ export interface UpcomingBusesResult {
   buses?: UpcomingBus[];
 }
 
-export interface GpsBusstop {
-  busstopId: number;
-  street1: string;
-  street2: string;
-  location: { type: string; coordinates: [number, number] }; // [lng, lat]
-}
-
 interface VehicleItem {
-  id: number;
+  busId: string;
   timestamp: string;
   location: { type: string; coordinates: [number, number] }; // [lng, lat]
   destination?: string;
   subline?: string;
   line?: string;
-  vehicleIdentificationNumber?: string;
   speed?: number;
   lineVariantId?: number;
 }
@@ -133,6 +126,7 @@ export class GpsClient {
     return this.cachedToken;
   }
 
+  /** Positions of the buses of one line, or several separated by commas (the API returns up to 200). */
   async fetchBusPositions(linea: string, variante?: string): Promise<GpsResult> {
     if (!this.clientId || !this.clientSecret) {
       return {
@@ -162,7 +156,8 @@ export class GpsClient {
       const filtered = variante ? vehicles.filter((v) => v.subline === variante) : vehicles;
 
       const positions: BusPosition[] = filtered.map((v) => ({
-        id_vehiculo: v.vehicleIdentificationNumber ?? String(v.id),
+        id_vehiculo: v.busId,
+        linea: v.line ?? "",
         latitud: v.location.coordinates[1],
         longitud: v.location.coordinates[0],
         velocidad: v.speed ?? 0,
@@ -179,20 +174,6 @@ export class GpsClient {
         message: `Error al consultar GPS en tiempo real: ${message}`,
       };
     }
-  }
-
-  async fetchBusstops(): Promise<GpsBusstop[]> {
-    const token = await this.fetchToken();
-    const url = `${API_BASE}/buses/busstops`;
-    const response = await withTimeout(
-      this.fetchFn(url, { headers: { Authorization: `Bearer ${token}` } }),
-      API_TIMEOUT_MS,
-      url,
-    );
-    if (!response.ok) {
-      throw new Error(`API request failed: HTTP ${response.status}`);
-    }
-    return (await response.json()) as GpsBusstop[];
   }
 
   async fetchUpcomingBuses(

@@ -6,6 +6,7 @@ import {
   findCachedFile,
   findDataFile,
   readDiskCache,
+  removeCachedFiles,
   writeCachedFile,
   writeDiskCache,
 } from "./disk-cache.js";
@@ -273,7 +274,11 @@ export class CkanClient {
       if (!this.skipDiskCache && store.length >= MIN_HORARIOS) {
         // Serve from the file so the in-memory copy can be collected
         const path = writeCachedFile(HORARIOS_FILE, table);
-        if (path) store = HorarioStore.open(path);
+        if (path) {
+          store = HorarioStore.open(path);
+          // Up to 0.1.7 the schedule was cached as ~70 MB of JSON
+          removeCachedFiles("stm-horarios.json", "stm-horarios.meta.json");
+        }
       }
       this.cache.set(cacheKey, store, TTL_1M);
       return store;

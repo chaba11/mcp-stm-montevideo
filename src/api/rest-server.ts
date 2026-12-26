@@ -7,7 +7,6 @@ import { cors } from "hono/cors";
 import { swaggerUI } from "@hono/swagger-ui";
 import { CkanClient } from "../data/ckan-client.js";
 import { GpsClient } from "../data/gps-client.js";
-import { StopMapper } from "../data/stop-mapper.js";
 import { buscarParadaHandler } from "../tools/buscar-parada.js";
 import { proximosBusesHandler } from "../tools/proximos-buses.js";
 import { recorridoLineaHandler } from "../tools/recorrido-linea.js";
@@ -82,7 +81,6 @@ export function createRestApp(
     clientId: process.env.STM_CLIENT_ID,
     clientSecret: process.env.STM_CLIENT_SECRET,
   });
-  const stopMapper = new StopMapper(gps);
 
   const app = new Hono();
 
@@ -232,9 +230,7 @@ export function createRestApp(
       const result = await proximosBusesHandler(
         { parada_id, calle1, calle2, linea, cantidad },
         client,
-        gps,
-        undefined,
-        stopMapper
+        gps
       );
       return c.json(parseToolResponse(result));
     } catch (err) {
@@ -349,7 +345,7 @@ export function createRestApp(
 
   // MCP over HTTP — stateless Streamable HTTP transport
   // Each request gets a fresh McpServer + transport (SDK requirement for stateless mode).
-  // The data client, GPS token and stop mapping are shared across requests.
+  // The data client and GPS token are shared across requests.
   // POST only: GET would open an infinite SSE stream that times out behind Cloudflare (524).
   // Stateless servers SHOULD return 405 for GET/DELETE per MCP spec.
   app.post("/mcp", async (c) => {
@@ -371,7 +367,7 @@ export function createRestApp(
       sessionIdGenerator: undefined, // stateless: no session tracking
       enableJsonResponse: true, // return JSON instead of SSE — required for Claude.ai
     });
-    const { server: mcpServer } = createServer(client, gps, stopMapper);
+    const { server: mcpServer } = createServer(client, gps);
     await mcpServer.connect(transport);
     return transport.handleRequest(patchedRequest);
   });
