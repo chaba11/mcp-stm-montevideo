@@ -65,7 +65,7 @@ STM Transport Data
 
 Schedules (~1.9M rows) are never loaded into memory: they live in an indexed binary
 file and each query reads only the rows of one stop or route variant. The REST/MCP
-server runs in roughly 100 MB of RAM.
+server idles around 100 MB of RAM (~150 MB under load).
 
 ---
 
