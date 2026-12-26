@@ -1,6 +1,7 @@
 import type { Parada } from "../types/parada.js";
 import { normalizeParada, normalizeText } from "./search.js";
 import { getLocalGeocoder } from "./local-geocoder.js";
+import { log } from "../utils/log.js";
 
 const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";
 const USER_AGENT = "mcp-stm-montevideo/1.0 (github.com/chaba11/mcp-stm-montevideo)";
@@ -312,7 +313,13 @@ export async function geocodeIntersection(
   }
 
   // 3. Fall back to Nominatim (network)
-  const result = await geocodeFromNominatim(calle1, calle2, fetchFn);
-  cacheSet(intersectionCache, cacheKey, result);
-  return result;
+  try {
+    const result = await geocodeFromNominatim(calle1, calle2, fetchFn);
+    cacheSet(intersectionCache, cacheKey, result);
+    return result;
+  } catch (err) {
+    // Nominatim is a best-effort fallback: report "not found", but don't cache the outage
+    log.warn("Nominatim unavailable:", err instanceof Error ? err.message : err);
+    return null;
+  }
 }

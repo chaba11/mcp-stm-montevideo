@@ -116,8 +116,10 @@ async function resolveLocation(
   const matches = fuzzySearchParadas(searchQuery, paradas);
   if (matches.length > 0) return { lat: matches[0].lat, lon: matches[0].lng };
   // Fallback: geocode as place/landmark (LocalGeocoder + Nominatim)
-  const place = await geocodePlace(calle2 ? `${calle1} ${calle2}` : calle1);
-  if (place) return { lat: place.lat, lon: place.lon };
+  try {
+    const place = await geocodePlace(calle2 ? `${calle1} ${calle2}` : calle1);
+    if (place) return { lat: place.lat, lon: place.lon };
+  } catch { /* Nominatim unavailable: treat as not found */ }
   return null;
 }
 
