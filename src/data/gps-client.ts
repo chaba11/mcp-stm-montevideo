@@ -7,6 +7,8 @@
  */
 
 import { withTimeout } from "./fetch-with-timeout.js";
+import { stmFetch } from "./stm-fetch.js";
+import { log } from "../utils/log.js";
 
 const TOKEN_TIMEOUT_MS = 15_000; // 15s for OAuth token
 const API_TIMEOUT_MS = 15_000; // 15s for API calls
@@ -89,7 +91,7 @@ export class GpsClient {
   constructor(options: GpsClientOptions = {}) {
     this.clientId = options.clientId ?? process.env.STM_CLIENT_ID;
     this.clientSecret = options.clientSecret ?? process.env.STM_CLIENT_SECRET;
-    this.fetchFn = options.fetchFn ?? (fetch as unknown as GpsFetchFn);
+    this.fetchFn = options.fetchFn ?? stmFetch;
   }
 
   private async fetchToken(): Promise<string> {
@@ -169,6 +171,7 @@ export class GpsClient {
       return { available: true, positions };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      log.warn("STM real-time API failed:", message);
       return {
         available: false,
         message: `Error al consultar GPS en tiempo real: ${message}`,
@@ -219,6 +222,7 @@ export class GpsClient {
       return { available: true, buses };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      log.warn("STM real-time API failed:", message);
       return {
         available: false,
         message: `Error al consultar ETA en tiempo real: ${message}`,
