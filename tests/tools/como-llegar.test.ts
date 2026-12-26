@@ -68,7 +68,6 @@ function makeRouteClient(): CkanClient {
   const cache = new Cache();
   const client = new CkanClient({ cache });
   client.getParadas = async () => PARADAS_ROUTE;
-  client.getHorarios = async () => [];
   client.getLineas = async () => LINEAS_ROUTE;
   return client;
 }
@@ -275,7 +274,6 @@ function makeNetworkClient(): CkanClient {
   const cache = new Cache();
   const client = new CkanClient({ cache });
   client.getParadas = async () => PARADAS_NETWORK;
-  client.getHorarios = async () => [];
   client.getLineas = async () => LINEAS_NETWORK;
   return client;
 }

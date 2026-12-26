@@ -2,6 +2,7 @@
  * Shared test utilities for MCP tool tests.
  */
 import { CkanClient } from "../../../src/data/ckan-client.js";
+import { HorarioStore } from "../../../src/data/horario-store.js";
 import { Cache } from "../../../src/data/cache.js";
 import { PARADAS_FIXTURE, HORARIOS_FIXTURE, LINEAS_FIXTURE } from "../../fixtures/schedule-data.js";
 import type { Parada } from "../../../src/types/parada.js";
@@ -19,7 +20,7 @@ export function createMockClient(options: MockClientOptions = {}): CkanClient {
   const cache = new Cache();
   const client = new CkanClient({ cache, skipLocalFiles: true });
   client.getParadas = async () => options.paradas ?? PARADAS_FIXTURE;
-  client.getHorarios = async () => options.horarios ?? HORARIOS_FIXTURE;
+  client.getHorarios = async () => HorarioStore.fromRows(options.horarios ?? HORARIOS_FIXTURE);
   client.getLineas = async () => options.lineas ?? LINEAS_FIXTURE;
   return client;
 }

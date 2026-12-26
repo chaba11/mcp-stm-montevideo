@@ -100,6 +100,9 @@ export class GpsClient {
   }
 
   private async fetchToken(): Promise<string> {
+    if (!this.clientId || !this.clientSecret) {
+      throw new Error("STM_CLIENT_ID / STM_CLIENT_SECRET not configured");
+    }
     if (this.cachedToken && Date.now() < this.tokenExpiry) {
       return this.cachedToken;
     }

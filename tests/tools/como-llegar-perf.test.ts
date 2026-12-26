@@ -15,7 +15,6 @@ function makeClientWithData(
   const cache = new Cache();
   const client = new CkanClient({ cache });
   client.getParadas = async () => paradas;
-  client.getHorarios = async () => [];
   client.getLineas = async () => lineas;
   return client;
 }

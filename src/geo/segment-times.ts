@@ -3,6 +3,7 @@
  * Averages across all trips in a day to smooth out 1-minute rounding.
  */
 import type { HorarioRow, TipoDiaValue } from "../types/horario.js";
+import type { HorarioStore } from "../data/horario-store.js";
 import { hmmToMinutes } from "../data/schedule.js";
 
 export interface SegmentTimeTable {
@@ -21,6 +22,16 @@ const MIN_SEGMENT_SECONDS = 30;
 
 /** Module-level cache for segment tables: "codVariante:tipoDia" → table */
 const segmentCache = new Map<string, SegmentTimeTable | null>();
+/** ~3000 tables exist; keep only the most recently built ones */
+const MAX_CACHED_TABLES = 300;
+
+function cacheTable(key: string, table: SegmentTimeTable | null): SegmentTimeTable | null {
+  if (segmentCache.size >= MAX_CACHED_TABLES) {
+    segmentCache.delete(segmentCache.keys().next().value!);
+  }
+  segmentCache.set(key, table);
+  return table;
+}
 
 /** Clear the segment table cache (for tests and invalidation). */
 export function clearSegmentCache(): void {
@@ -39,7 +50,7 @@ export function clearSegmentCache(): void {
  * Returns null if insufficient data (< 2 stops or no trips).
  */
 export function buildSegmentTimeTable(
-  horarios: HorarioRow[],
+  horarios: HorarioStore,
   codVariante: number,
   tipoDia: TipoDiaValue
 ): SegmentTimeTable | null {
@@ -49,13 +60,8 @@ export function buildSegmentTimeTable(
   }
 
   // Filter
-  const filtered = horarios.filter(
-    (h) => h.cod_variante === codVariante && h.tipo_dia === tipoDia
-  );
-  if (filtered.length === 0) {
-    segmentCache.set(cacheKey, null);
-    return null;
-  }
+  const filtered = horarios.byVariante(codVariante).filter((h) => h.tipo_dia === tipoDia);
+  if (filtered.length === 0) return cacheTable(cacheKey, null);
 
   // Group by frecuencia (trip)
   const trips = new Map<number, HorarioRow[]>();
@@ -100,10 +106,7 @@ export function buildSegmentTimeTable(
     }
   }
 
-  if (deltaAccum.size === 0) {
-    segmentCache.set(cacheKey, null);
-    return null;
-  }
+  if (deltaAccum.size === 0) return cacheTable(cacheKey, null);
 
   // Average deltas
   const segmentSeconds = new Map<string, number>();
@@ -113,9 +116,7 @@ export function buildSegmentTimeTable(
   }
 
   const sortedOrdinals = Array.from(ordinalToStopId.keys()).sort((a, b) => a - b);
-  const table: SegmentTimeTable = { segmentSeconds, ordinalToStopId, stopIdToOrdinal, sortedOrdinals };
-  segmentCache.set(cacheKey, table);
-  return table;
+  return cacheTable(cacheKey, { segmentSeconds, ordinalToStopId, stopIdToOrdinal, sortedOrdinals });
 }
 
 /**
@@ -155,7 +156,7 @@ export function getSegmentTravelTime(
  * Skips variants with insufficient data.
  */
 export function buildAllSegmentTables(
-  horarios: HorarioRow[],
+  horarios: HorarioStore,
   variantCodes: number[],
   tipoDia: TipoDiaValue
 ): Map<number, SegmentTimeTable> {

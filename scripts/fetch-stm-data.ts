@@ -1,67 +1,49 @@
 /**
- * Pre-fetch STM data from CKAN and save as static JSON files.
+ * Pre-fetch STM data from CKAN into src/data/, to be bundled by `npm run build`.
  * Run with: npm run build-stm-data
  *
- * This avoids runtime dependency on CKAN (which can timeout with 524 errors).
- * The JSON files are loaded by CkanClient at runtime if present.
+ * This avoids a runtime dependency on CKAN, whose servers often time out.
  */
-import { writeFileSync, mkdirSync, statSync } from "fs";
-import { join, dirname } from "path";
-import { fileURLToPath } from "url";
-import { CkanClient } from "../src/data/ckan-client.js";
+import { writeFileSync } from "node:fs";
+import {
+  CkanClient, HORARIOS_FILE, MIN_HORARIOS, MIN_LINEAS, MIN_PARADAS,
+} from "../src/data/ckan-client.js";
+import { HorarioStore } from "../src/data/horario-store.js";
 
-const __dir = dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = join(__dir, "../src/data");
+const ATTEMPTS = 6;
 
-function fileSizeKB(path: string): number {
-  return Math.round(statSync(path).size / 1024);
+function save(filename: string, data: string | Buffer, rows: number, minRows: number): void {
+  if (rows < minRows) throw new Error(`${filename}: only ${rows} rows, expected at least ${minRows}`);
+  writeFileSync(new URL(`../src/data/${filename}`, import.meta.url), data);
+  console.log(`${filename}: ${rows} rows, ${Math.round(data.length / 1024)} KB`);
 }
 
-async function main() {
-  console.log("Fetching STM data from CKAN...\n");
-
-  const client = new CkanClient();
-
-  console.log("1/3 Fetching paradas...");
-  const paradas = await client.getParadas();
-  const paradasPath = join(DATA_DIR, "stm-paradas.json");
-  mkdirSync(DATA_DIR, { recursive: true });
-  writeFileSync(paradasPath, JSON.stringify(paradas), "utf-8");
-  console.log(`  → ${paradas.length} paradas (${fileSizeKB(paradasPath)} KB)`);
-
-  // Clear cache so getHorarios/getLineas don't reuse in-memory cache
-  // (we want fresh data from CKAN for each dataset)
-  client.clearCache();
-
-  console.log("2/3 Fetching horarios...");
-  const horarios = await client.getHorarios();
-  const horariosPath = join(DATA_DIR, "stm-horarios.json");
-  // Store as compact tuple format: [tipo_dia, cod_variante, frecuencia, cod_ubic_parada, ordinal, hora, dia_anterior]
-  // This reduces file size ~75% (no repeated key names for 2M+ rows)
-  const compactHorarios = horarios.map((h) => [
-    h.tipo_dia,
-    h.cod_variante,
-    h.frecuencia,
-    h.cod_ubic_parada,
-    h.ordinal,
-    h.hora,
-    h.dia_anterior,
-  ]);
-  writeFileSync(horariosPath, JSON.stringify(compactHorarios), "utf-8");
-  console.log(`  → ${horarios.length} horarios (${fileSizeKB(horariosPath)} KB)`);
-
-  client.clearCache();
-
-  console.log("3/3 Fetching lineas...");
-  const lineas = await client.getLineas();
-  const lineasPath = join(DATA_DIR, "stm-lineas.json");
-  writeFileSync(lineasPath, JSON.stringify(lineas), "utf-8");
-  console.log(`  → ${lineas.length} lineas (${fileSizeKB(lineasPath)} KB)`);
-
-  console.log("\nDone! Run npm run build to include the data in the build.");
+async function withRetries(name: string, fn: () => Promise<void>): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      console.error(`${name} failed (attempt ${attempt}/${ATTEMPTS}):`, err);
+      if (attempt === ATTEMPTS) throw err;
+      await new Promise((resolve) => setTimeout(resolve, attempt * 3000));
+    }
+  }
 }
 
-main().catch((err) => {
-  console.error("Error fetching STM data:", err);
-  process.exit(1);
-});
+// Always hit CKAN: never reuse previously generated files or the disk cache
+const client = new CkanClient({ skipLocalFiles: true });
+
+await Promise.all([
+  withRetries("paradas", async () => {
+    const paradas = await client.getParadas();
+    save("stm-paradas.json", JSON.stringify(paradas), paradas.length, MIN_PARADAS);
+  }),
+  withRetries("lineas", async () => {
+    const lineas = await client.getLineas();
+    save("stm-lineas.json", JSON.stringify(lineas), lineas.length, MIN_LINEAS);
+  }),
+  withRetries("horarios", async () => {
+    const table = await client.downloadHorariosTable();
+    save(HORARIOS_FILE, table, HorarioStore.fromBuffer(table).length, MIN_HORARIOS);
+  }),
+]);

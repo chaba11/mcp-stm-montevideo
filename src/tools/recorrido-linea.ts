@@ -2,7 +2,7 @@ import * as z from "zod/v4";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CkanClient } from "../data/ckan-client.js";
 import type { Parada } from "../types/parada.js";
-import type { HorarioRow } from "../types/horario.js";
+import type { HorarioStore } from "../data/horario-store.js";
 import type { LineaVariante } from "../types/linea.js";
 import { TipoDia } from "../types/horario.js";
 import { getDataIndexes } from "../data/data-indexes.js";
@@ -49,14 +49,13 @@ function textResponse(text: string): ToolResponse {
 function calcAverageFrequency(
   paradaId: number,
   codVariante: number,
-  horarios: HorarioRow[]
+  horarios: HorarioStore
 ): number | null {
-  const indexes = getDataIndexes();
-  const variantHorarios = indexes.getHorariosByVariante(codVariante, horarios);
-  const trips = variantHorarios
+  const trips = horarios
+    .byParada(paradaId)
     .filter(
       (h) =>
-        h.cod_ubic_parada === paradaId &&
+        h.cod_variante === codVariante &&
         h.tipo_dia === TipoDia.HABIL
     )
     .map((h) => Math.floor(h.hora / 100) * 60 + (h.hora % 100))
@@ -78,7 +77,7 @@ function calcAverageFrequency(
 function buildVariantRoute(
   lv: LineaVariante,
   paradas: Parada[],
-  horarios: HorarioRow[]
+  horarios: HorarioStore
 ): RecorridoResult {
   // Get all paradas for this variant, ordered by ordinal (pre-sorted in index)
   const indexes = getDataIndexes();

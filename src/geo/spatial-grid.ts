@@ -10,7 +10,9 @@ export interface GridPoint {
 }
 
 export interface SpatialGrid {
-  cells: Map<string, GridPoint[]>;
+  /** Cell key → indices into `points` */
+  cells: Map<string, number[]>;
+  points: ReadonlyArray<{ lat: number; lng: number }>;
   cellSize: number;
 }
 
@@ -31,7 +33,7 @@ export function buildSpatialGrid(
   points: ReadonlyArray<{ lat: number; lng: number }>,
   cellSizeDeg = 0.005
 ): SpatialGrid {
-  const cells = new Map<string, GridPoint[]>();
+  const cells = new Map<string, number[]>();
   for (let i = 0; i < points.length; i++) {
     const p = points[i];
     const key = cellKey(p.lat, p.lng, cellSizeDeg);
@@ -40,9 +42,9 @@ export function buildSpatialGrid(
       arr = [];
       cells.set(key, arr);
     }
-    arr.push({ lat: p.lat, lng: p.lng, index: i });
+    arr.push(i);
   }
-  return { cells, cellSize: cellSizeDeg };
+  return { cells, points, cellSize: cellSizeDeg };
 }
 
 /**
@@ -63,8 +65,9 @@ export function getCandidates(
       const key = `${row + dr}:${col + dc}`;
       const cell = grid.cells.get(key);
       if (cell) {
-        for (const p of cell) {
-          results.push(p);
+        for (const index of cell) {
+          const { lat, lng } = grid.points[index];
+          results.push({ lat, lng, index });
         }
       }
     }

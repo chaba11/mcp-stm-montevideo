@@ -10,7 +10,6 @@ function makeMockClient(): CkanClient {
   const client = new CkanClient({ cache });
   // Override data-fetching methods to return fixture data
   client.getParadas = async () => PARADAS_GEO;
-  client.getHorarios = async () => [];
   client.getLineas = async () => [];
   return client;
 }
@@ -196,7 +195,6 @@ describe("buscar_parada — address with door number", () => {
       { id: 101, linea: "121", variante: 60, ordinal: 2, calle: "BV ESPAÑA", esquina: "GARIBALDI", lat: -34.918, lng: -56.170 },
       { id: 102, linea: "181", variante: 60, ordinal: 3, calle: "BV ESPAÑA", esquina: "OBLIGADO",  lat: -34.925, lng: -56.180 },
     ];
-    client.getHorarios = async () => [];
     client.getLineas = async () => [];
     return client;
   }
@@ -255,7 +253,6 @@ describe("buscar_parada — lugar (geocoding de local/comercio)", () => {
       { id: 500, linea: "181", variante: 60, ordinal: 1, calle: "AV ITALIA", esquina: "JACKSON",  lat: -34.9123, lng: -56.1587 },
       { id: 501, linea: "181", variante: 60, ordinal: 2, calle: "AV ITALIA", esquina: "ITURRIAGA", lat: -34.9125, lng: -56.1590 },
     ];
-    client.getHorarios = async () => [];
     client.getLineas  = async () => [];
     return client;
   }
@@ -352,7 +349,6 @@ describe("buscar_parada — lugar (geocoding de local/comercio)", () => {
     client.getParadas = async () => [
       { id: 99, linea: "405", variante: 60, ordinal: 1, calle: "TEST", esquina: "", lat: -34.5, lng: -55.0 },
     ];
-    client.getHorarios = async () => [];
     client.getLineas  = async () => [];
     // Coords point to the middle of the Atlantic — no stops there
     const result = await buscarParadaHandler(
@@ -370,7 +366,6 @@ describe("buscar_parada — edge cases and radius tests", () => {
     const cache = new Cache();
     const client = new CkanClient({ cache });
     client.getParadas = async () => PARADAS_FIXTURE;
-    client.getHorarios = async () => [];
     client.getLineas = async () => LINEAS_FIXTURE;
     return client;
   }

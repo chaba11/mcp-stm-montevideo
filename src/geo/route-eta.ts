@@ -7,7 +7,7 @@
  */
 import { getDistance } from "geolib";
 import type { BusPosition } from "../data/gps-client.js";
-import type { HorarioRow } from "../types/horario.js";
+import type { HorarioStore } from "../data/horario-store.js";
 import type { Parada } from "../types/parada.js";
 import { getTipoDia } from "../data/schedule.js";
 import {
@@ -59,7 +59,7 @@ export function estimateEtaFromPositions(
   routeParadas: Parada[],
   lineaName: string,
   now?: Date,
-  horarios?: HorarioRow[]
+  horarios?: HorarioStore
 ): GpsEstimatedBus[] {
   if (busPositions.length === 0 || routeParadas.length === 0) {
     return [];

@@ -55,10 +55,8 @@ export class StopMapper {
     try {
       busstops = await this.getGpsBusstops();
     } catch {
-      // GPS busstops endpoint failed — cannot resolve
-      const result = null;
-      this.cache.set(cacheKey, result, TTL_1M);
-      return result;
+      // GPS busstops endpoint failed — don't cache, so the next request retries
+      return null;
     }
 
     // Build spatial grid on first call (or after cache clear)

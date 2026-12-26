@@ -1,3 +1,4 @@
+import { HorarioStore } from "../../src/data/horario-store.js";
 import { describe, it, expect, beforeEach } from "vitest";
 import { estimateEtaFromPositions } from "../../src/geo/route-eta.js";
 import { clearSegmentCache } from "../../src/geo/segment-times.js";
@@ -221,7 +222,7 @@ function makeScheduleHorarios(): HorarioRow[] {
 }
 
 describe("estimateEtaFromPositions — schedule-based", () => {
-  const scheduleHorarios = makeScheduleHorarios();
+  const scheduleHorarios = HorarioStore.fromRows(makeScheduleHorarios());
 
   it("uses schedule segment times when horarios are provided", () => {
     // Bus at stop 1, target stop 4 → 3 segments × 3 min = 9 min = 540s
@@ -263,7 +264,7 @@ describe("estimateEtaFromPositions — schedule-based", () => {
 
   it("falls back to distance when horarios is empty", () => {
     const bus = makeBus({ latitud: -34.901, longitud: -56.150 });
-    const result = estimateEtaFromPositions(4, [bus], ROUTE_PARADAS, "181", NOW, []);
+    const result = estimateEtaFromPositions(4, [bus], ROUTE_PARADAS, "181", NOW, HorarioStore.fromRows([]));
 
     expect(result.length).toBe(1);
     expect(result[0].eta_segundos).toBeGreaterThan(0);
@@ -276,7 +277,7 @@ describe("estimateEtaFromPositions — schedule-based", () => {
       { paradaId: 901, ordinal: 2, hora: 533 },
     ]);
     const bus = makeBus({ latitud: -34.901, longitud: -56.150 });
-    const result = estimateEtaFromPositions(4, [bus], ROUTE_PARADAS, "181", NOW, wrongHorarios);
+    const result = estimateEtaFromPositions(4, [bus], ROUTE_PARADAS, "181", NOW, HorarioStore.fromRows(wrongHorarios));
 
     expect(result.length).toBe(1);
     expect(result[0].eta_segundos).toBeGreaterThan(0);
@@ -316,7 +317,7 @@ describe("estimateEtaFromPositions — schedule-based", () => {
   it("fallback applies 1.35x road distance factor", () => {
     // Use empty horarios to force fallback
     const bus = makeBus({ latitud: -34.901, longitud: -56.150, velocidad: 30 });
-    const fallbackResult = estimateEtaFromPositions(4, [bus], ROUTE_PARADAS, "181", NOW, []);
+    const fallbackResult = estimateEtaFromPositions(4, [bus], ROUTE_PARADAS, "181", NOW, HorarioStore.fromRows([]));
 
     // Pure haversine ETA at 30km/h, no factor
     const withoutFallback = estimateEtaFromPositions(4, [bus], ROUTE_PARADAS, "181", NOW);
@@ -332,11 +333,11 @@ describe("estimateEtaFromPositions — schedule-based", () => {
   it("fallback includes dwell time per intermediate stop", () => {
     // Bus at stop 1, target stop 5 → 3 intermediate stops × 25s = 75s dwell
     const busNear1 = makeBus({ latitud: -34.900, longitud: -56.150, velocidad: 30 });
-    const farResult = estimateEtaFromPositions(5, [busNear1], ROUTE_PARADAS, "181", NOW, []);
+    const farResult = estimateEtaFromPositions(5, [busNear1], ROUTE_PARADAS, "181", NOW, HorarioStore.fromRows([]));
 
     // Bus at stop 3, target stop 5 → 1 intermediate stop × 25s = 25s dwell
     const busNear3 = makeBus({ latitud: -34.908, longitud: -56.150, velocidad: 30 });
-    const closeResult = estimateEtaFromPositions(5, [busNear3], ROUTE_PARADAS, "181", NOW, []);
+    const closeResult = estimateEtaFromPositions(5, [busNear3], ROUTE_PARADAS, "181", NOW, HorarioStore.fromRows([]));
 
     expect(farResult.length).toBe(1);
     expect(closeResult.length).toBe(1);

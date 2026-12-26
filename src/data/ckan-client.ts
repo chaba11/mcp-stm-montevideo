@@ -1,16 +1,20 @@
 import AdmZip from "adm-zip";
-import { parse } from "csv-parse/sync";
-import { existsSync, readFileSync } from "fs";
-import { dirname, join } from "path";
-import { fileURLToPath } from "url";
+import { readFileSync } from "node:fs";
 import { Cache } from "./cache.js";
 import { parseDbf } from "./dbf-parser.js";
-import { readDiskCache, writeDiskCache } from "./disk-cache.js";
+import {
+  findCachedFile,
+  findDataFile,
+  readDiskCache,
+  writeCachedFile,
+  writeDiskCache,
+} from "./disk-cache.js";
 import { withTimeout } from "./fetch-with-timeout.js";
+import { HorarioStore, horariosCsvToTable } from "./horario-store.js";
 import { utm21SToWgs84 } from "./utm-converter.js";
 import type { Parada } from "../types/parada.js";
-import type { HorarioRow } from "../types/horario.js";
 import type { LineaVariante } from "../types/linea.js";
+import { log } from "../utils/log.js";
 
 const CKAN_BASE = "https://ckan.montevideo.gub.uy/api/3/action";
 
@@ -18,14 +22,16 @@ const TTL_1M = 30 * 24 * 60 * 60 * 1000; // 1 month
 const DISK_TTL_6M = 180 * 24 * 60 * 60 * 1000; // 6 months — CKAN dataset last updated 2023
 
 // Minimum row counts to prevent poisoned cache (real dataset has ~42K paradas, ~2.5M horarios, ~350 lineas)
-const MIN_PARADAS = 1000;
-const MIN_HORARIOS = 10000;
-const MIN_LINEAS = 50;
+export const MIN_PARADAS = 1000;
+export const MIN_HORARIOS = 10000;
+export const MIN_LINEAS = 50;
 
 // Timeouts
 const METADATA_TIMEOUT_MS = 15_000; // 15s for package_show
 const ZIP_GENERATION_TIMEOUT_MS = 90_000; // 90s for generar_zip2 (generates on demand)
 const DOWNLOAD_TIMEOUT_MS = 60_000; // 60s for ZIP downloads
+
+export const HORARIOS_FILE = "stm-horarios.bin";
 
 const HORARIOS_PACKAGE = "horarios-de-omnibus-urbanos-por-parada-stm";
 const PARADAS_PACKAGE =
@@ -55,49 +61,10 @@ interface CkanResource {
   url: string;
 }
 
-/** Find a pre-fetched STM JSON file, checking dev and dist locations. */
-function findStmDataPath(filename: string): string | null {
-  const dir = dirname(fileURLToPath(import.meta.url));
-  // Dev (vitest/tsx): src/data/ckan-client.ts → data at src/data/
-  const devPath = join(dir, filename);
-  if (existsSync(devPath)) return devPath;
-  // Bundle (dist/index.js): data at dist/data/
-  const distPath = join(dir, "data", filename);
-  if (existsSync(distPath)) return distPath;
-  return null;
-}
-
 /** Load a pre-fetched JSON file, returning null if not found. */
 function loadLocalJson<T>(filename: string): T | null {
-  const path = findStmDataPath(filename);
-  if (!path) return null;
-  const raw = readFileSync(path, "utf-8");
-  return JSON.parse(raw) as T;
-}
-
-/** Convert compact tuple format to HorarioRow objects. Handles both tuple and object formats. */
-function hydrateHorarioTuples(data: unknown[]): HorarioRow[] {
-  if (data.length === 0) return [];
-  if (Array.isArray(data[0])) {
-    return (data as unknown[][]).map((t) => ({
-      tipo_dia: t[0] as number,
-      cod_variante: t[1] as number,
-      frecuencia: t[2] as number,
-      cod_ubic_parada: t[3] as number,
-      ordinal: t[4] as number,
-      hora: t[5] as number,
-      dia_anterior: t[6] as string,
-    } as HorarioRow));
-  }
-  return data as unknown as HorarioRow[];
-}
-
-/** Convert HorarioRow objects to compact tuple format for disk storage. */
-function compactHorarioRows(rows: HorarioRow[]): unknown[][] {
-  return rows.map((r) => [
-    r.tipo_dia, r.cod_variante, r.frecuencia,
-    r.cod_ubic_parada, r.ordinal, r.hora, r.dia_anterior,
-  ]);
+  const path = findDataFile(filename);
+  return path ? (JSON.parse(readFileSync(path, "utf-8")) as T) : null;
 }
 
 export class CkanClient {
@@ -288,53 +255,52 @@ export class CkanClient {
     });
   }
 
-  /**
-   * Returns scheduled bus times by stop.
-   * Cached for 1 hour.
-   */
-  async getHorarios(): Promise<HorarioRow[]> {
+  /** Returns the schedule table. Rows are read from disk on demand (see HorarioStore). */
+  async getHorarios(): Promise<HorarioStore> {
     const cacheKey = "horarios";
-    const cached = this.cache.get<HorarioRow[]>(cacheKey);
+    const cached = this.cache.get<HorarioStore>(cacheKey);
     if (cached) return cached;
 
-    if (!this.skipLocalFiles) {
-      const local = loadLocalJson<unknown[]>("stm-horarios.json");
-      if (local) {
-        const rows = hydrateHorarioTuples(local);
-        this.cache.set(cacheKey, rows, TTL_1M);
-        return rows;
-      }
-    }
-
-    if (!this.skipDiskCache) {
-      const diskData = readDiskCache<unknown[]>("stm-horarios.json", DISK_TTL_6M, MIN_HORARIOS);
-      if (diskData) {
-        const rows = hydrateHorarioTuples(diskData);
-        this.cache.set(cacheKey, rows, TTL_1M);
-        return rows;
-      }
+    const store = this.openHorarios();
+    if (store) {
+      this.cache.set(cacheKey, store, TTL_1M);
+      return store;
     }
 
     return this.dedupFetch(cacheKey, async () => {
-      const downloadUrl = await this.resolveDownloadUrl(HORARIOS_PACKAGE, HORARIOS_RESOURCE_PATTERN);
-      const csvBuffer = await this.downloadAndExtract(downloadUrl, /\.csv$/i);
-      const csvText = csvBuffer.toString("utf-8");
-
-      const rows = parse(csvText, {
-        delimiter: ";",
-        columns: true,
-        skip_empty_lines: true,
-        cast: (value, context) => {
-          if (context.column === "dia_anterior") return value;
-          const num = parseInt(value, 10);
-          return isNaN(num) ? value : num;
-        },
-      }) as HorarioRow[];
-
-      this.cache.set(cacheKey, rows, TTL_1M);
-      writeDiskCache("stm-horarios.json", compactHorarioRows(rows), MIN_HORARIOS);
-      return rows;
+      const table = await this.downloadHorariosTable();
+      let store = HorarioStore.fromBuffer(table);
+      if (!this.skipDiskCache && store.length >= MIN_HORARIOS) {
+        // Serve from the file so the in-memory copy can be collected
+        const path = writeCachedFile(HORARIOS_FILE, table);
+        if (path) store = HorarioStore.open(path);
+      }
+      this.cache.set(cacheKey, store, TTL_1M);
+      return store;
     });
+  }
+
+  /** Open the shipped or cached schedule table, or null if there is no usable one. */
+  private openHorarios(): HorarioStore | null {
+    const paths = [
+      this.skipLocalFiles ? null : findDataFile(HORARIOS_FILE),
+      this.skipDiskCache ? null : findCachedFile(HORARIOS_FILE, DISK_TTL_6M),
+    ];
+    for (const path of paths) {
+      if (!path) continue;
+      try {
+        return HorarioStore.open(path);
+      } catch (err) {
+        log.warn(`Ignoring schedule table ${path}:`, err instanceof Error ? err.message : err);
+      }
+    }
+    return null;
+  }
+
+  /** Download the schedule CSV from CKAN and convert it to a HorarioStore table. */
+  async downloadHorariosTable(): Promise<Buffer> {
+    const url = await this.resolveDownloadUrl(HORARIOS_PACKAGE, HORARIOS_RESOURCE_PATTERN);
+    return horariosCsvToTable(await this.downloadAndExtract(url, /\.csv$/i));
   }
 
   /**

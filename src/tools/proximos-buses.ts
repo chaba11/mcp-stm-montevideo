@@ -4,8 +4,7 @@ import type { CkanClient } from "../data/ckan-client.js";
 import type { GpsClient } from "../data/gps-client.js";
 import type { StopMapper } from "../data/stop-mapper.js";
 import { getNextBuses } from "../data/schedule.js";
-import { findNearestParadasIndexed } from "../geo/distance.js";
-import { getDataIndexes } from "../data/data-indexes.js";
+import { findNearestParadas } from "../geo/distance.js";
 import { geocodeIntersection } from "../geo/geocode.js";
 import { estimateEtaFromPositions } from "../geo/route-eta.js";
 import { fuzzySearchParadas } from "../geo/search.js";
@@ -76,8 +75,7 @@ async function resolveParadaId(
       (await geocodeIntersection(calle1, calle2, primaryPool)) ??
       (lineParadas.length > 0 ? await geocodeIntersection(calle1, calle2, paradas) : null);
     if (!point) return null;
-    const grid = getDataIndexes().getParadasGrid(primaryPool);
-    const nearest = findNearestParadasIndexed(point.lat, point.lon, primaryPool, grid, 500, 1);
+    const nearest = findNearestParadas(point.lat, point.lon, primaryPool, 500, 1);
     if (nearest.length === 0) return null;
     const p = nearest[0];
     return { id: p.id, nombre: `${p.calle}${p.esquina ? " y " + p.esquina : ""}` };
@@ -150,9 +148,7 @@ export async function proximosBusesHandler(
       } else {
         // Extract unique lines serving this stop from CKAN horarios
         const variantesAtStop = new Set(
-          horarios
-            .filter((h) => h.cod_ubic_parada === paradaId)
-            .map((h) => h.cod_variante)
+          horarios.byParada(paradaId).map((h) => h.cod_variante)
         );
         const lineNames = new Set<string>();
         for (const l of lineas) {
@@ -262,9 +258,8 @@ export async function proximosBusesHandler(
   }
 
   // Static schedule fallback
-  const indexes = getDataIndexes();
   const result = getNextBuses(
-    { paradaId, linea, count: cantidad, now: currentTime, stopHorarios: indexes.getHorariosByParada(paradaId, horarios) },
+    { paradaId, linea, count: cantidad, now: currentTime },
     horarios,
     lineas
   );

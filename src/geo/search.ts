@@ -1,5 +1,4 @@
 import type { Parada } from "../types/parada.js";
-import { getDataIndexes } from "../data/data-indexes.js";
 
 // Common Spanish abbreviations used in Montevideo street names
 const ABBREVIATIONS: [RegExp, string][] = [
@@ -34,6 +33,27 @@ export function normalizeText(text: string): string {
   return normalized;
 }
 
+/** Dataset strings repeat heavily (~2K distinct streets over ~44K rows), so memoize by text. */
+const normalizedMemo = new Map<string, string>();
+
+function normalizeDatasetText(text: string): string {
+  let normalized = normalizedMemo.get(text);
+  if (normalized === undefined) {
+    normalized = normalizeText(text);
+    normalizedMemo.set(text, normalized);
+  }
+  return normalized;
+}
+
+/** Normalized searchable fields of a parada. */
+export function normalizeParada(p: Parada): { calle: string; esquina: string; linea: string } {
+  return {
+    calle: normalizeDatasetText(p.calle),
+    esquina: normalizeDatasetText(p.esquina),
+    linea: normalizeDatasetText(p.linea),
+  };
+}
+
 export interface ParadaSearchResult extends Parada {
   /** Score for ranking: higher = better match */
   score: number;
@@ -54,13 +74,8 @@ export function fuzzySearchParadas(query: string, paradas: Parada[]): ParadaSear
 
   const results: ParadaSearchResult[] = [];
 
-  const indexes = getDataIndexes();
-
   for (const parada of paradas) {
-    const norm = indexes.getNormalized(parada, paradas);
-    const calle = norm.calle;
-    const esquina = norm.esquina;
-    const linea = norm.linea;
+    const { calle, esquina, linea } = normalizeParada(parada);
     const combined = `${calle} ${esquina} ${linea}`;
 
     let score = 0;

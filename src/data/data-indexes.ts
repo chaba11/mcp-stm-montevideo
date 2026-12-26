@@ -1,13 +1,11 @@
 /**
  * DataIndexes — singleton that lazily builds and caches lookup indexes
- * for paradas, horarios, and lineas data. Uses reference equality to detect
+ * for paradas and lineas data. Uses reference equality to detect
  * when CkanClient cache expires and data arrays change → auto-rebuild.
  */
 import type { Parada } from "../types/parada.js";
-import type { HorarioRow } from "../types/horario.js";
 import type { LineaVariante } from "../types/linea.js";
 import { buildSpatialGrid, type SpatialGrid } from "../geo/spatial-grid.js";
-import { normalizeText } from "../geo/search.js";
 import { fastDistMeters } from "../geo/distance.js";
 import { log } from "../utils/log.js";
 
@@ -94,13 +92,6 @@ export function filterSuspiciousVariants(
   return removed;
 }
 
-// --- Normalized parada fields ---
-export interface NormalizedParadaFields {
-  calle: string;
-  esquina: string;
-  linea: string;
-}
-
 // --- LookupMaps (used by como-llegar) ---
 export interface LookupMaps {
   variantesByParadaId: Map<number, Set<number>>;
@@ -114,18 +105,9 @@ class DataIndexes {
   private _paradasGrid: SpatialGrid | null = null;
   private _paradasRef: Parada[] | null = null;
 
-  // Schedule indexes
-  private _horariosByParada: Map<number, HorarioRow[]> | null = null;
-  private _horariosByVariante: Map<number, HorarioRow[]> | null = null;
-  private _horariosRef: HorarioRow[] | null = null;
-
   // Parada indexes
   private _paradasByVariante: Map<number, Parada[]> | null = null;
   private _paradasByVarianteRef: Parada[] | null = null;
-
-  // Pre-normalized text
-  private _normalizedCache: Map<Parada, NormalizedParadaFields> | null = null;
-  private _normalizedRef: Parada[] | null = null;
 
   // como-llegar lookup maps
   private _lookupMaps: LookupMaps | null = null;
@@ -133,33 +115,6 @@ class DataIndexes {
   private _lookupMapsLineasRef: LineaVariante[] | null = null;
 
   // --- Staleness check helpers ---
-
-  private ensureHorariosIndexes(horarios: HorarioRow[]): void {
-    if (this._horariosRef === horarios) return;
-    this._horariosRef = horarios;
-
-    const byParada = new Map<number, HorarioRow[]>();
-    const byVariante = new Map<number, HorarioRow[]>();
-
-    for (const h of horarios) {
-      let pArr = byParada.get(h.cod_ubic_parada);
-      if (!pArr) {
-        pArr = [];
-        byParada.set(h.cod_ubic_parada, pArr);
-      }
-      pArr.push(h);
-
-      let vArr = byVariante.get(h.cod_variante);
-      if (!vArr) {
-        vArr = [];
-        byVariante.set(h.cod_variante, vArr);
-      }
-      vArr.push(h);
-    }
-
-    this._horariosByParada = byParada;
-    this._horariosByVariante = byVariante;
-  }
 
   private ensureParadasByVariante(paradas: Parada[]): void {
     if (this._paradasByVarianteRef === paradas) return;
@@ -186,21 +141,6 @@ class DataIndexes {
     if (this._paradasRef === paradas) return;
     this._paradasRef = paradas;
     this._paradasGrid = buildSpatialGrid(paradas);
-  }
-
-  private ensureNormalized(paradas: Parada[]): void {
-    if (this._normalizedRef === paradas) return;
-    this._normalizedRef = paradas;
-
-    const cache = new Map<Parada, NormalizedParadaFields>();
-    for (const p of paradas) {
-      cache.set(p, {
-        calle: normalizeText(p.calle),
-        esquina: normalizeText(p.esquina),
-        linea: normalizeText(p.linea),
-      });
-    }
-    this._normalizedCache = cache;
   }
 
   private ensureLookupMaps(paradas: Parada[], lineas: LineaVariante[]): void {
@@ -237,16 +177,6 @@ class DataIndexes {
 
   // --- Public API ---
 
-  getHorariosByParada(paradaId: number, horarios: HorarioRow[]): HorarioRow[] {
-    this.ensureHorariosIndexes(horarios);
-    return this._horariosByParada!.get(paradaId) ?? [];
-  }
-
-  getHorariosByVariante(codVariante: number, horarios: HorarioRow[]): HorarioRow[] {
-    this.ensureHorariosIndexes(horarios);
-    return this._horariosByVariante!.get(codVariante) ?? [];
-  }
-
   getParadasByVariante(codVariante: number, paradas: Parada[]): Parada[] {
     this.ensureParadasByVariante(paradas);
     return this._paradasByVariante!.get(codVariante) ?? [];
@@ -255,15 +185,6 @@ class DataIndexes {
   getParadasGrid(paradas: Parada[]): SpatialGrid {
     this.ensureParadasGrid(paradas);
     return this._paradasGrid!;
-  }
-
-  getNormalized(parada: Parada, paradas: Parada[]): NormalizedParadaFields {
-    this.ensureNormalized(paradas);
-    return this._normalizedCache!.get(parada) ?? {
-      calle: normalizeText(parada.calle),
-      esquina: normalizeText(parada.esquina),
-      linea: normalizeText(parada.linea),
-    };
   }
 
   getLookupMaps(paradas: Parada[], lineas: LineaVariante[]): LookupMaps {

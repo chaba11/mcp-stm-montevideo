@@ -6,22 +6,22 @@ import { describe, it, expect, beforeAll } from "vitest";
 import { findNearestParadas, findNearestParadasIndexed } from "../../src/geo/distance.js";
 import { buildSpatialGrid } from "../../src/geo/spatial-grid.js";
 import { getDataIndexes, _resetDataIndexes } from "../../src/data/data-indexes.js";
+import { HorarioStore } from "../../src/data/horario-store.js";
 import { fuzzySearchParadas } from "../../src/geo/search.js";
 import { generateLargeNetwork } from "../fixtures/network-data.js";
 import type { Parada } from "../../src/types/parada.js";
-import type { HorarioRow } from "../../src/types/horario.js";
 import type { LineaVariante } from "../../src/types/linea.js";
 
 // Generate a large-ish dataset for benchmarks
 let paradas: Parada[];
-let horarios: HorarioRow[];
+let horarios: HorarioStore;
 let lineas: LineaVariante[];
 
 beforeAll(() => {
   _resetDataIndexes();
   const net = generateLargeNetwork();
   paradas = net.paradas;
-  horarios = net.horarios;
+  horarios = HorarioStore.fromRows(net.horarios);
   lineas = net.lineas;
 });
 
@@ -57,15 +57,14 @@ describe("Performance benchmarks", () => {
   });
 
   it("schedule index lookup < 1ms per parada", () => {
-    const indexes = getDataIndexes();
     const paradaId = paradas[0].id;
 
     // Warm up
-    indexes.getHorariosByParada(paradaId, horarios);
+    horarios.byParada(paradaId);
 
     const t0 = performance.now();
     for (let i = 0; i < 1000; i++) {
-      indexes.getHorariosByParada(paradas[i % paradas.length].id, horarios);
+      horarios.byParada(paradas[i % paradas.length].id);
     }
     const elapsed = performance.now() - t0;
 
@@ -74,15 +73,14 @@ describe("Performance benchmarks", () => {
   });
 
   it("horariosByVariante index lookup < 1ms per variant", () => {
-    const indexes = getDataIndexes();
     const codVariante = paradas[0].variante;
 
     // Warm up
-    indexes.getHorariosByVariante(codVariante, horarios);
+    horarios.byVariante(codVariante);
 
     const t0 = performance.now();
     for (let i = 0; i < 1000; i++) {
-      indexes.getHorariosByVariante(lineas[i % lineas.length].codVariante, horarios);
+      horarios.byVariante(lineas[i % lineas.length].codVariante);
     }
     const elapsed = performance.now() - t0;
 
@@ -118,10 +116,8 @@ describe("Performance benchmarks", () => {
   });
 
   it("fuzzySearchParadas with pre-normalized text completes in < 50ms for 500 paradas", () => {
-    const indexes = getDataIndexes();
-
     // Warm up normalization cache
-    indexes.getNormalized(paradas[0], paradas);
+    fuzzySearchParadas("LINE 5 ST", paradas);
 
     const t0 = performance.now();
     fuzzySearchParadas("LINE 5 ST", paradas);

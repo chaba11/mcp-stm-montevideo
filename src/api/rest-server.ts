@@ -349,7 +349,7 @@ export function createRestApp(
 
   // MCP over HTTP — stateless Streamable HTTP transport
   // Each request gets a fresh McpServer + transport (SDK requirement for stateless mode).
-  // The shared `client` (CkanClient with 1-month cache) is reused across requests.
+  // The data client, GPS token and stop mapping are shared across requests.
   // POST only: GET would open an infinite SSE stream that times out behind Cloudflare (524).
   // Stateless servers SHOULD return 405 for GET/DELETE per MCP spec.
   app.post("/mcp", async (c) => {
@@ -371,7 +371,7 @@ export function createRestApp(
       sessionIdGenerator: undefined, // stateless: no session tracking
       enableJsonResponse: true, // return JSON instead of SSE — required for Claude.ai
     });
-    const { server: mcpServer } = createServer(client);
+    const { server: mcpServer } = createServer(client, gps, stopMapper);
     await mcpServer.connect(transport);
     return transport.handleRequest(patchedRequest);
   });

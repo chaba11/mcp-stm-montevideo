@@ -7,5 +7,10 @@ DEPLOYMENT.md
 
 # Generated STM data (run npm run build-stm-data to regenerate)
 src/data/stm-paradas.json
-src/data/stm-horarios.json
+src/data/stm-horarios.bin
 src/data/stm-lineas.json
+
+# Local files
+.DS_Store
+.env.*
+!.env.example
