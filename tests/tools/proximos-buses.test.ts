@@ -527,17 +527,14 @@ describe("proximos_buses — extended edge cases with realistic schedule", () =>
 });
 
 describe("proximos_buses — real-time ETA", () => {
-  // Anything not mocked must fail fast instead of reaching the real API
-  const offline = async () => { throw new Error("offline"); };
-
   function makeMockGps(result: UpcomingBusesResult): GpsClient {
-    const gps = new GpsClient({ clientId: "test", clientSecret: "test", fetchFn: offline });
+    const gps = new GpsClient({ clientId: "test", clientSecret: "test" });
     gps.fetchUpcomingBuses = vi.fn().mockResolvedValue(result);
     return gps;
   }
 
   function makeMockGpsThrows(): GpsClient {
-    const gps = new GpsClient({ clientId: "test", clientSecret: "test", fetchFn: offline });
+    const gps = new GpsClient({ clientId: "test", clientSecret: "test" });
     gps.fetchUpcomingBuses = vi.fn().mockRejectedValue(new Error("API timeout"));
     return gps;
   }
